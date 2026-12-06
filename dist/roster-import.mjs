@@ -2,6 +2,7 @@ const clean = value => String(value).normalize('NFKC').trim().replace(/\s+/g,' '
 const norm = value => clean(value).toLocaleLowerCase('ms-MY');
 const maximumXmlBytes = 12_500_000;
 const maximumPdfPages = 100;
+const maximumSheetRows=10000, maximumSheetColumns=16384, maximumSheetCells=250000;
 
 export function parseCsv(text){
   let commas=0, semicolons=0, inQuotes=false;
@@ -117,11 +118,15 @@ async function parseXlsx(file){
   if(!sheetXml) throw new Error('Helaian pertama Excel tidak ditemui.');
   const shared=(await xml('xl/sharedStrings.xml'))?.getElementsByTagName('si');
   const innerText=element=>Array.from(element?.getElementsByTagName('t')||[]).map(n=>n.textContent).join('');
-  return Array.from(sheetXml.getElementsByTagName('row')).map(row=>{
+  const rows=sheetXml.getElementsByTagName('row');
+  const cells=sheetXml.getElementsByTagName('c');
+  if(rows.length>maximumSheetRows||cells.length>maximumSheetCells)throw new Error('Helaian Excel terlalu besar. Gunakan senarai nama sahaja.');
+  return Array.from(rows).map(row=>{
     const values=[];
     for(const cell of row.getElementsByTagName('c')){
       const letters=cell.getAttribute('r')?.match(/^[A-Z]+/)?.[0]||'A';
       const column=[...letters].reduce((sum,v)=>sum*26+v.charCodeAt(0)-64,0)-1;
+      if(!Number.isSafeInteger(column)||column<0||column>=maximumSheetColumns)throw new Error('Indeks lajur Excel tidak sah.');
       const value=cell.getElementsByTagName('v')[0]?.textContent||'';
       const type=cell.getAttribute('t');
       values[column]=type==='s'?innerText(shared?.[Number(value)]):type==='inlineStr'?innerText(cell.getElementsByTagName('is')[0]):value;

@@ -293,9 +293,11 @@ async function updateProgram(data, user) {
   const roundAction = ['reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master'].includes(data.action);
   const writeQuota = quotas.doc('write-' + user.uid);
   const roundQuota = quotas.doc('round-' + user.uid);
+  await ref.firestore.runTransaction(async tx => {
+    tx.set(writeQuota, await checkQuota(tx, writeQuota, Date.now(), minuteMs, writeLimit));
+  });
   return ref.firestore.runTransaction(async tx => {
     const quotaTime = Date.now();
-    const writeCounter = await checkQuota(tx, writeQuota, quotaTime, minuteMs, writeLimit);
     const roundCounter = roundAction ? await checkQuota(tx, roundQuota, quotaTime, dayMs, roundLimit) : null;
     const head = await tx.get(ref);
     if (!head.exists) throw failure('not-found', 'Program tidak ditemui atau tempoh simpanan telah tamat.');
@@ -303,7 +305,6 @@ async function updateProgram(data, user) {
     requireActive(program);
     const result = await applyUpdate(tx, ref, program, data, user);
     // Count the request only after every read in this transaction has run.
-    tx.set(writeQuota, writeCounter);
     if (roundCounter) tx.set(roundQuota, roundCounter);
     return result;
   });
@@ -441,6 +442,7 @@ const handleAwards = createAwardsHandler({ projects, quotas, checkQuota, reserve
 async function handleRequest(request) {
   const user = caller(request.auth);
   const data = request.data ?? {};
+  if (typeof data !== 'object' || Array.isArray(data) || typeof data.action !== 'string') throw failure('invalid-argument','Permintaan tidak sah.');
   if (seatingActions.has(data.action)) return handleSeating(data, user);
   if (awardActions.has(data.action)) return handleAwards(data, user);
   if (data.action === 'list') {

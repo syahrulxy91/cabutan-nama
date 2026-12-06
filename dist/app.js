@@ -224,7 +224,7 @@ function setAccount(user){
   mode=saved.mode;
   participantId=programIdPattern.test(saved.participantId??'')?saved.participantId:undefined;
   authenticated=true;
-  program=undefined;
+  program=seating=awards=awardSelection=undefined;
   adminId=programIdPattern.test(saved.adminId??'')?saved.adminId:'';
   adminHintTrusted=Boolean(adminId);
   catalog=[];
@@ -992,7 +992,7 @@ app.addEventListener('submit',ev=>{
     form.querySelector('.form-error').textContent='Gunakan pautan peserta yang dikongsi oleh urusetia.';
     return;
   }
-  history.replaceState(null,'',destination.awards||route().awards?participantHash(destination.id,'anugerah'):destination.seating||route().seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
+  history.replaceState(null,'',destination.awards?participantHash(destination.id,'anugerah'):destination.seating?participantHash(destination.id,'kerusi',destination.token):route().awards?participantHash(destination.id,'anugerah'):route().seating?participantHash(destination.id,'kerusi'):programLink({id:destination.id}));
   rememberParticipantRoute();
   program=undefined;
   nameChoice=editedName=undefined;
@@ -1180,11 +1180,11 @@ function renderAwards(s,owner){
 }
 async function awardAction(action,btn){
   if(!awards||loading||!account)return;
-  const s=awards,version=requestVersion,categoryId=btn.dataset.category;
+  const s=awards,version=requestVersion,categoryId=btn.dataset.category,originalLabel=btn.textContent;
   if(action==='award-select'){awardSelection=categoryId;render();return;}
   if(action==='award-cancel'){awardSelection=undefined;render();return;}
   if(action==='award-all'||action==='award-none'){for(const el of btn.closest('form').querySelectorAll('[name=nominee]'))el.checked=action==='award-all';return;}
-  if(action==='award-open'&&!window.confirm('Buka kategori ini? Senarai pengundi dan calon akan dikunci.'))return;
+  if(action==='award-open'&&!window.confirm('Buka kategori ini? Semua ahli dalam senarai induk mesti mengundi sebelum keputusan dan PDF tersedia. Pastikan semua e-mel boleh diakses. Senarai pengundi dan calon akan dikunci.'))return;
   if(action==='award-close'&&!window.confirm('Tutup undian sementara? Keputusan kekal dikunci sehingga 100%.'))return;
   if(action==='award-delete-draft'&&!window.confirm('Padam kategori draf ini?'))return;
   btn.disabled=true;
@@ -1193,10 +1193,10 @@ async function awardAction(action,btn){
     if(version!==requestVersion)return;
     if(action==='award-report'){
       const {downloadAwardPdf}=await import('./awards-pdf.mjs');
-      if(version===requestVersion&&account&&route().isAdmin)await downloadAwardPdf(value,()=>version===requestVersion&&Boolean(account)&&route().isAdmin);
+      if(version===requestVersion&&account&&route().isAdmin)await downloadAwardPdf(value,()=>version===requestVersion&&Boolean(account)&&route().isAdmin,(pages)=>{if(btn.isConnected)btn.textContent='Menjana PDF · '+pages+' halaman';});
     }else await refresh();
   }catch(error){if(version===requestVersion)toast(error.message);}
-  finally{if(btn.isConnected)btn.disabled=false;}
+  finally{if(btn.isConnected){btn.disabled=false;btn.textContent=originalLabel;}}
 }
 async function submitAward(form){
   if(!awards||loading||!account)return;

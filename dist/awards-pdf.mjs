@@ -49,7 +49,7 @@ function footer(ctx,page){
 }
 function makeCanvas(){const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;return canvas;}
 async function jpeg(canvas){
-  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Imej laporan tidak dapat dijana.')),'image/jpeg',.88));
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Imej laporan tidak dapat dijana.')),'image/jpeg',.72));
   return new Uint8Array(await blob.arrayBuffer());
 }
 export function buildImagePdf(images,width=W,height=H){
@@ -73,7 +73,7 @@ export function buildImagePdf(images,width=W,height=H){
   add('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
   return new Blob(chunks,{type:'application/pdf'});
 }
-export async function downloadAwardPdf(report,isCurrent=()=>true){
+export async function downloadAwardPdf(report,isCurrent=()=>true,onProgress=()=>{}){
   if(!report?.categories?.length||report.categories.some(c=>!c.complete||c.voted!==c.eligible||!c.eligible||!Array.isArray(c.results)||!c.results.length))
     throw Error('Keputusan belum lengkap.');
   const pages=[];
@@ -86,7 +86,15 @@ export async function downloadAwardPdf(report,isCurrent=()=>true){
       if(!isCurrent())return;
       const canvas=makeCanvas(),ctx=canvas.getContext('2d');
       if(!ctx)throw Error('Peranti tidak menyokong penjanaan PDF.');
-      let y=pageHeader(ctx,report,c,++pageNumber);
+      let y;
+      pageNumber++;
+      if(cursor===0)y=pageHeader(ctx,report,c,pageNumber);
+      else{
+        box(ctx,0,0,W,H,'#fff');box(ctx,0,0,W,105,'#17201c');
+        text(ctx,'ANUGERAH BINTANG POPULAR — SULIT',margin,65,32,'#e5c479',700);
+        ctx.font='700 30px system-ui, sans-serif';ctx.fillStyle='#17201c';
+        y=writeWrapped(ctx,c.name,margin,150,W-margin*2,38)+16;
+      }
       // Display all tied winners in the ranking; the heading must never imply a sole winner.
       if(cursor===0){
         text(ctx,leaders.length===1?'JUARA KATEGORI':'KEPUTUSAN SERI — '+leaders.length+' CALON',margin,y+24,23,'#9b7937',750);
@@ -116,7 +124,7 @@ export async function downloadAwardPdf(report,isCurrent=()=>true){
             if(line&&ctx.measureText(line+char).width>nameWidth){lines++;line=char;}else line+=char;
           }
         }
-        const rowHeight=Math.max(104,lines*34+54);
+        const rowHeight=Math.max(82,lines*34+44);
         if(y+rowHeight>H-142&&cursor>begin)break;
         if(y+rowHeight>H-142)throw Error('Kandungan laporan melebihi ruang halaman.');
         box(ctx,margin,y,W-margin*2,rowHeight,cursor%2===0?'#f2f5f1':'#fff');
@@ -131,6 +139,8 @@ export async function downloadAwardPdf(report,isCurrent=()=>true){
       footer(ctx,pageNumber);
       pages.push(await jpeg(canvas));
       canvas.width=canvas.height=1;
+      onProgress(pages.length);
+      await new Promise(resolve=>setTimeout(resolve,0));
     }while(cursor<c.results.length);
   }
   if(!isCurrent())return;
