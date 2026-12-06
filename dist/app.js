@@ -10,6 +10,8 @@ const switchMode = document.querySelector('#switch-mode');
 const brandLink = document.querySelector('.brand');
 const participantLink = document.querySelector('#participant-link');
 const adminLink = document.querySelector('#admin-link');
+const seatingLink = document.querySelector('#seating-link');
+let seating;
 const path = {
 gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8C5 9 5 3 8 3c2 0 4 5 4 5Z M12 8c7 1 7-5 4-5-2 0-4 5-4 5Z"/>',
 user:'<circle cx="12" cy="8" r="3.25"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/>',
@@ -80,6 +82,8 @@ function adopt(data){
   if(data.own?.status!=='pending') confirmPolls=0;
 }
 async function refresh({reloadCatalog=false}={}){
+  if(route().seating) return refreshSeating({reloadCatalog});
+  seating=undefined;
   const version=++requestVersion;
   const metricStart='cabut-names-start-'+version;
   if(typeof performance!=='undefined') performance.mark(metricStart);
@@ -244,7 +248,7 @@ async function enterMode(nextMode,entryButton){
     if(nextMode==='coordinator'&&from.id){adminId=from.id;adminHintTrusted=false;}
     saveEntrySession();
     let destination='#/urus';
-    if(nextMode==='user') destination=from.invalid?location.hash:participantHash(from.id??participantId,from.step);
+    if(nextMode==='user') destination=from.invalid?location.hash:participantHash(from.id??participantId,from.step,from.token);
     if(dialog.open) dialog.close();
     requestVersion++;
     program=undefined;
@@ -327,7 +331,7 @@ function reviewName(p){
     (draft.row===undefined?'':'<div class="name-correction"><p>Anda yakin nama anda salah?</p>'+button('EDIT','edit-name',{cls:'secondary'})+'</div>');
 }
 
-const participantHash=(id,step)=>'#/peserta'+(id?'/'+encodeURIComponent(id)+(step==='undian'?'/undian':''):'');
+const participantHash=(id,step,token)=>step==='kerusi'&&!id?'#/kerusi':'#/peserta'+(id?'/'+encodeURIComponent(id)+(step==='undian'?'/undian':step==='kerusi'?'/kerusi'+(token?'/'+token:''):''):'');
 const reviewLink=p=>participantHash(p.id);
 const drawLink=p=>participantHash(p.id,'undian');
 function showResult(p,e){
@@ -523,6 +527,10 @@ function resetModal(p,resetList=false){
 }
 function route(url=location){
   const hash=url.hash;
+  if(hash==='#/urus/kerusi') return {isAdmin:true,seating:true};
+  if(hash==='#/kerusi') return {seating:true,step:'kerusi'};
+  const seatMatch=/^#\/peserta\/([^/]+)\/kerusi(?:\/([A-Za-z0-9_-]{32}))?$/.exec(hash);
+  if(seatMatch) return programIdPattern.test(seatMatch[1])?{id:seatMatch[1],step:'kerusi',seating:true,token:seatMatch[2]}:{invalid:true};
   if(hash==='#/urus'||hash==='#/urus/') return {isAdmin:true};
   const match=/^#\/?peserta(?:\/([^/]+)(?:\/(undian))?)?\/?$/.exec(hash);
   if(hash&&!match) return {invalid:true};
@@ -531,12 +539,12 @@ function route(url=location){
   return {id,step:match?.[2]};
 }
 function rememberParticipantRoute(){
-  const {id,step}=route();
+  const {id,step,token}=route();
   if(!id) return;
   participantId=id;
   const url=new URL(location.href);
   url.searchParams.set('program',id);
-  url.hash=participantHash(id,step);
+  url.hash=participantHash(id,step,token);
   if(location.href!==url.href) history.replaceState(null,'',url);
   if(account&&mode) saveEntrySession();
 }
@@ -551,7 +559,7 @@ function render(){
   clearTimeout(revealTimer);
   clearInterval(countdownTimer);
   clearTimeout(retentionTimer);
-  const {isAdmin,step,invalid}=route();
+  const {isAdmin,step,invalid,seating:seatPage}=route();
   const p=program;
   const coordinator=Boolean(account&&mode==='coordinator');
   const showDraw=Boolean(account&&mode&&!isAdmin&&!invalid&&step==='undian'&&p?.own);
@@ -562,11 +570,16 @@ function render(){
   switchAccount.hidden=!account;
   switchMode.hidden=!account||!mode||showDraw;
   adminLink.hidden=!coordinator;
+  if(seatingLink){
+    seatingLink.hidden=!account||!mode||showDraw;
+    seatingLink.href=coordinator&&isAdmin?'#/urus/kerusi':participantHash(participantId||route().id,'kerusi');
+    if(seatPage) seatingLink.setAttribute('aria-current','page'); else seatingLink.removeAttribute('aria-current');
+  }
   const participantTarget=participantHash(isAdmin&&coordinator?adminId||participantId:participantId);
   participantLink.href=brandLink.href=participantTarget;
-  if(coordinator&&isAdmin) adminLink.setAttribute('aria-current','page');
+  if(coordinator&&isAdmin&&!seatPage) adminLink.setAttribute('aria-current','page');
   else adminLink.removeAttribute('aria-current');
-  if(!isAdmin) participantLink.setAttribute('aria-current','page');
+  if(!isAdmin&&!seatPage) participantLink.setAttribute('aria-current','page');
   else participantLink.removeAttribute('aria-current');
   if(authProblem){
     app.innerHTML=loginPanel(authProblem);
@@ -594,6 +607,17 @@ function render(){
   if(invalid||(loadProblem&&(!showDraw||!drawNeedsCheck))){
     app.innerHTML=statusPanel('Cabut Nama',invalid?'Pautan program tidak sah. Semak pautan atau minta QR baharu daripada urusetia.':loadProblem,
       (invalid?'':refreshButton())+(isAdmin?'':programLinkForm()));
+    return;
+  }
+  if(seatPage){
+    app.innerHTML=renderSeating(seating,isAdmin);
+    mountSeatingQr();
+    if(seating?.result?.status==='pending'&&!loading){
+      const result=seating.result;
+      const remaining=(result.seat?result.confirmBy:result.revealAt)-Date.now()-seating.clockOffset;
+      revealTimer=setTimeout(refresh,Math.max(250,remaining+50));
+    }
+    if(seating?.expiresAt) retentionTimer=setTimeout(refresh,Math.max(0,Math.min(seating.expiresAt-Date.now()-seating.clockOffset,2147483647)));
     return;
   }
   const active=document.activeElement;
@@ -701,6 +725,7 @@ app.addEventListener('click',async ev=>{
     if(action==='login-participant') return enterMode('user',btn);
     if(action==='login-coordinator') return enterMode('coordinator',btn);
     if(action==='logout') return await logout();
+    if(action.startsWith('seat-')) return await seatingAction(action,btn);
     if((action==='refresh'||action==='refresh-programs')&&!loading){
       drawReadRetries=0;
       return await refresh({reloadCatalog:action==='refresh-programs'});
@@ -835,6 +860,11 @@ dialog.addEventListener('change',ev=>{
   form.querySelector('.form-error').textContent='';
 });
 app.addEventListener('change',ev=>{
+  if(ev.target.name==='seat-mode'){
+    const fields=ev.target.form?.querySelector('[data-seat-assignments]');
+    if(fields){fields.hidden=ev.target.value!=='PRE_ASSIGNED'; for(const input of fields.querySelectorAll('input')) input.disabled=fields.hidden;}
+    return;
+  }
   if(ev.target.matches('.draw-consent input')){
     app.querySelector('[data-act="draw"]').disabled=!canDraw();
     return;
@@ -926,6 +956,8 @@ async function submit(ev){
 }
 dialog.addEventListener('submit',submit);
 app.addEventListener('submit',ev=>{
+  const seatForm=ev.target.closest('[data-seat-form]');
+  if(seatForm){ev.preventDefault();return submitSeating(seatForm);}
   const form=ev.target.closest('[data-form="join-program"]');
   if(!form) return;
   ev.preventDefault();
@@ -938,7 +970,7 @@ app.addEventListener('submit',ev=>{
     form.querySelector('.form-error').textContent='Gunakan pautan peserta yang dikongsi oleh urusetia.';
     return;
   }
-  history.replaceState(null,'',programLink({id:destination.id}));
+  history.replaceState(null,'',destination.seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
   rememberParticipantRoute();
   program=undefined;
   nameChoice=editedName=undefined;
@@ -957,6 +989,114 @@ window.addEventListener('hashchange',()=>{
   window.scrollTo(0,0);
 });
 
+
+
+async function refreshSeating({reloadCatalog=false}={}){
+  const version=++requestVersion;
+  const r=route();
+  program=undefined;
+  seating=undefined;
+  loadProblem='';
+  loading=Boolean(account&&mode&&(r.isAdmin?mode==='coordinator':r.id));
+  render();
+  if(!loading){focusView();return;}
+  try{
+    let id=r.id;
+    if(r.isAdmin){
+      const owned=reloadCatalog||!catalogLoaded?await firebase.call('list'):catalog;
+      if(version!==requestVersion)return;
+      catalog=owned;catalogLoaded=true;
+      id=owned.some(p=>p.id===adminId)?adminId:owned[0]?.id;
+      adminId=id??'';adminHintTrusted=Boolean(id);saveEntrySession();
+    }
+    if(id){
+      const value=await firebase.call('seat-get',{id,ownerView:Boolean(r.isAdmin),token:r.token});
+      if(version!==requestVersion)return;
+      seating={...value,clockOffset:value.now-Date.now()};
+    }
+  }catch(error){if(version===requestVersion)loadProblem=error.message||'Tempat duduk tidak dapat dimuatkan.';}
+  finally{if(version===requestVersion){loading=false;render();focusView();}}
+}
+function seatNumbers(seat){
+  return '<div class="seat-ticket result" role="status"><div><small>NO. MEJA</small><strong>'+esc(String(seat.table).padStart(2,'0'))+'</strong></div><div><small>NO. KERUSI</small><strong>'+esc(String(seat.chair).padStart(2,'0'))+'</strong></div></div>';
+}
+function renderSeating(s,owner){
+  const header='<div class="admin-title"><h1>KERUSI &amp; MEJA</h1><p>Pengurusan tempat duduk program.</p></div>';
+  if(owner){
+    const selector='<div class="program-choice"><label class="field">Program<select id="admin-program">'+programsOptions(adminId)+'</select></label><a class="btn secondary" href="#/urus">Kembali ke Urusetia</a></div>';
+    if(!s)return header+selector+statusPanel('Program anda','Cipta program dan senarai nama melalui Urusetia.');
+    if(!s.mode){
+      if(!s.names?.length)return header+selector+statusPanel('Senarai kosong','Muat naik senarai peserta melalui Urusetia dahulu.');
+      const emailFields=s.needsEmails?'<h3>E-mel Google peserta</h3><p>Masukkan e-mel unik untuk memastikan setiap peserta hanya memilih nama sendiri.</p><ol class="access-roster">'+s.names.map(n=>'<li><label class="field">'+esc(n)+'<input name="seat-email" type="email" maxlength="254" required></label></li>').join('')+'</ol>':'';
+      const rows=s.names.map((n,i)=>'<tr><td>'+esc(n)+'</td><td><input name="seat-table" type="number" min="1" max="250" required disabled aria-label="Meja '+esc(n)+'" value="'+(Math.floor(i/8)+1)+'"></td><td><input name="seat-chair" type="number" min="1" max="50" required disabled aria-label="Kerusi '+esc(n)+'" value="'+(i%8+1)+'"></td></tr>').join('');
+      return header+selector+'<section class="card"><h2>Tetapkan kaedah</h2><p>Pilih satu kaedah. Senarai dan kaedah akan dikunci setelah sesi dibuka. Reset undian hadiah tidak mengubah sesi ini.</p><form data-seat-form="configure"><fieldset class="import-method"><legend>Kaedah tempat duduk</legend><label><input type="radio" name="seat-mode" value="RANDOM_DRAW" checked> Pilihan 1 — Cabutan rawak (tanpa QR)</label><label><input type="radio" name="seat-mode" value="PRE_ASSIGNED"> Pilihan 2 — Penempatan ditetapkan (QR kehadiran)</label></fieldset><div class="seat-capacity"><label class="field">Jumlah meja<input type="number" name="tables" min="1" max="250" required value="'+Math.ceil(s.names.length/8)+'"></label><label class="field">Kerusi setiap meja<input type="number" name="chairs" min="1" max="50" required value="8"></label></div>'+emailFields+'<div data-seat-assignments hidden><h3>Penempatan peserta</h3><p>Semak setiap kombinasi meja dan kerusi sebelum mengaktifkan sesi.</p><div class="table-wrap"><table class="seat-table"><thead><tr><th>Nama</th><th>Meja</th><th>Kerusi</th></tr></thead><tbody>'+rows+'</tbody></table></div></div><label class="draw-consent"><input type="checkbox" required name="locked"> Saya mengesahkan tetapan ini dan faham ia tidak boleh ditukar selepas sesi dibuka.</label><button class="btn" type="submit">Aktifkan sesi</button><p class="form-error" role="alert"></p></form></section>';
+    }
+    const assigned=s.mode==='PRE_ASSIGNED';
+    const done=s.rows.filter(r=>assigned?r.result?.attendanceAt!=null:r.result?.status==='confirmed').length;
+    const qrUrl=s.qr?new URL(participantHash(s.id,'kerusi',s.qr.token),location.origin+location.pathname).href:null;
+    const qr=assigned?'<section class="card"><h2>QR kehadiran</h2><p>Peserta imbas QR, pilih nama dan sahkan kehadiran sebelum nombor tempat duduk dipaparkan. QR sah sehingga 8 jam atau tamat tempoh program.</p>'+(qrUrl?'<div class="qr seating-qr" data-url="'+esc(qrUrl)+'">'+qrGraphic(qrUrl)+'</div><label class="field">Pautan QR<input readonly value="'+esc(qrUrl)+'"></label><p>Tamat: '+esc(retentionDate.format(new Date(s.qr.expiresAt)))+'</p>':'<p>Tiada QR aktif.</p>')+'<div class="actions">'+button('JANA QR','seat-qr',{symbol:'plus'})+(qrUrl?button('Batalkan QR','seat-revoke-qr',{cls:'danger-outline'}):'')+'</div><p>Menjana QR baharu membatalkan QR terdahulu.</p></section>':'';
+    return header+selector+'<section class="card"><h2>'+esc(s.title)+'</h2><p>'+ (assigned?'Penempatan ditetapkan':'Cabutan rawak — tiada QR tempat duduk')+' · '+s.tables+' meja × '+s.chairs+' kerusi</p><div class="stats"><div class="stat"><strong>'+s.rows.length+'</strong><span>Peserta</span></div><div class="stat"><strong>'+done+'</strong><span>'+(assigned?'Hadir':'Disahkan')+'</span></div><div class="stat"><strong>'+(s.rows.length-done)+'</strong><span>Belum selesai</span></div></div><a class="btn secondary" href="'+participantHash(s.id,'kerusi')+'">Paparan peserta</a></section>'+qr+'<section class="card"><h2>'+(assigned?'Rekod kehadiran':'Rekod cabutan tempat duduk')+'</h2><div class="table-wrap"><table class="seat-table"><thead><tr><th>Nama</th><th>Meja</th><th>Kerusi</th><th>Status</th>'+(assigned?'<th>Masa hadir</th>':'')+'</tr></thead><tbody>'+s.rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+esc(r.seat?.table??'—')+'</td><td>'+esc(r.seat?.chair??'—')+'</td><td>'+(r.result?.status==='confirmed'?(assigned?'Hadir':'Disahkan'):r.result?'Belum disahkan':assigned?'Belum hadir':'Belum mencabut')+'</td>'+(assigned?'<td>'+ (r.result?.attendanceAt!=null?esc(retentionDate.format(new Date(r.result.attendanceAt))):'—')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+button('Muat semula rekod','refresh',{cls:'secondary',symbol:'clock'})+'</section>';
+  }
+  if(!s)return header+statusPanel('Sertai program','Buka pautan program daripada urusetia. Untuk penempatan ditetapkan, imbas QR kehadiran.',programLinkForm());
+  if(!s.mode)return header+statusPanel(esc(s.title),'Modul tempat duduk belum diaktifkan.',refreshButton());
+  const assigned=s.mode==='PRE_ASSIGNED';
+  if(s.result){
+    const result=s.result;
+    if(!result.seat)return header+'<section class="card participant-card">'+drawAnimation(Math.max(0,result.revealAt-Date.now()-s.clockOffset)).replace('Sedang mencabut nama…','Sedang mencabut tempat duduk…')+'</section>';
+    return header+'<section class="card participant-card"><h2>'+ (assigned?'Kehadiran direkodkan':result.status==='confirmed'?'Cabutan disahkan':'Keputusan cabutan')+'</h2><p>'+esc(s.title)+' · '+esc(s.name)+'</p>'+seatNumbers(result.seat)+(assigned?'<p>Waktu hadir: '+esc(retentionDate.format(new Date(result.attendanceAt)))+'</p>':result.status==='pending'?'<p>Keputusan disahkan secara automatik selepas 10 saat.</p>'+button('Sahkan tempat duduk','seat-confirm',{symbol:'check'}):'')+'<p>Keputusan anda kekal sama apabila dibuka semula.</p></section>';
+  }
+  if(assigned&&!s.qrValid)return header+statusPanel(esc(s.title),'Imbas QR kehadiran yang masih sah daripada urusetia untuk mendapatkan nombor meja dan kerusi.',refreshButton());
+  return header+'<section class="card participant-card"><h2>'+esc(s.title)+'</h2><p>'+ (assigned?'Pilih nama anda dan sahkan kehadiran.':'Pilih nama anda dan cabut tempat duduk secara rawak.')+'</p><form data-seat-form="'+(assigned?'checkin':'draw')+'"><label class="field">Pilih nama anda<select name="row" required><option value="">Pilih nama</option><option value="'+s.row+'">'+esc(s.name)+'</option></select></label><label class="draw-consent"><input type="checkbox" name="confirmed" required> '+(assigned?'Saya mengesahkan kehadiran saya.':'Saya sahkan nama saya dan bersetuju dengan cabutan.')+'</label><button type="submit" class="btn">'+(assigned?'SAHKAN KEHADIRAN':'CABUT NO. MEJA &amp; KERUSI')+'</button><p class="form-error" role="alert"></p></form></section>';
+}
+function mountSeatingQr(){
+  const target=app.querySelector('.seating-qr');
+  if(!target||window.drawQrModules)return;
+  qrScript??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src='qr.js';
+    script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('QR tidak tersedia.'));};
+    document.head.append(script);
+  }).catch(error=>{qrScript=undefined;throw error;});
+  qrScript.then(()=>{if(target.isConnected)target.innerHTML=qrGraphic(target.dataset.url);},()=>{if(target.isConnected)target.textContent='QR tidak tersedia. Cuba muat semula.';});
+}
+async function seatingAction(action,btn){
+  if(!seating||loading||!account)return;
+  if(action==='seat-revoke-qr'&&!window.confirm('Batalkan QR kehadiran semasa?'))return;
+  if(action==='seat-qr'&&seating.qr&&!window.confirm('Jana QR baharu dan batalkan QR lama?'))return;
+  const current=seating,version=requestVersion;
+  btn.disabled=true;
+  try{
+    await firebase.call(action,{id:current.id,token:route().token});
+    if(version===requestVersion)await refresh();
+  }catch(error){if(version===requestVersion)toast(error.message);}
+  finally{if(btn.isConnected)btn.disabled=false;}
+}
+async function submitSeating(form){
+  if(!seating||loading||!account)return;
+  const s=seating, version=requestVersion, data=new FormData(form), btn=form.querySelector('[type="submit"]');
+  if(btn.disabled)return;
+  btn.disabled=true;
+  try{
+    let action,payload;
+    if(form.dataset.seatForm==='configure'){
+      const mode=data.get('seat-mode');
+      if(data.get('locked')!=='on')throw Error('Sahkan tetapan dahulu.');
+      action='seat-configure';
+      payload={revision:s.revision,mode,tables:Number(data.get('tables')),chairs:Number(data.get('chairs'))};
+      if(s.needsEmails)payload.emails=data.getAll('seat-email');
+      if(mode==='PRE_ASSIGNED'){
+        const tables=data.getAll('seat-table'),chairs=data.getAll('seat-chair');
+        payload.assignments=tables.map((t,i)=>({table:Number(t),chair:Number(chairs[i])}));
+      }
+    }else{
+      action=form.dataset.seatForm==='checkin'?'seat-checkin':'seat-draw';
+      if(data.get('row')===''||data.get('confirmed')!=='on')throw Error('Pilih nama dan sahkan dahulu.');
+      payload={row:Number(data.get('row')),expectedName:s.name,confirmed:true,token:route().token};
+    }
+    await firebase.call(action,{id:s.id,...payload});
+    if(version===requestVersion)await refresh();
+  }catch(error){if(version===requestVersion)form.querySelector('.form-error').textContent=error.message;}
+  finally{if(btn.isConnected)btn.disabled=false;}
+}
 
 const splitNames=text=>String(text??'').split(/\r\n|\n|\r/).map(clean).filter(Boolean);
 function validateNames(lines){

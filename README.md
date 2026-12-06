@@ -77,3 +77,15 @@ Suite beban sedia ada boleh dijalankan dengan CABUT_LOAD_TEST=1 dan Auth/Firesto
 - Tetapkan pemboleh ubah `CABUT_LOAD_TEST=1` sebelum menjalankan suite emulator untuk menambah senario 100 peserta serentak. Ujian menggunakan akaun sintetik pada Auth Emulator dan melaporkan masa setiap fasa. Jalankan semakan tambahan selepas konfigurasi staging disahkan.
 - Untuk Firebase App Check, daftarkan aplikasi web dan domain yang digunakan dengan reCAPTCHA Enterprise. Tetapkan `CABUT_APP_CHECK_SITE_KEY` pada shell sebelum `npm run build`. Jalankan Hosting dengan pembinaan tersebut, semak metrik dan uji aliran peserta di staging. Selepas trafik sah mendapat token, tetapkan parameter Functions `CABUT_ENFORCE_APP_CHECK=true` dalam `functions/.env.<project-id>` bagi sasaran yang disahkan dan terbitkan callable. Nilai lalai ialah `false` supaya klien sedia ada boleh terus digunakan sehingga pengaktifan disahkan.
 - Cadangan CSP perlu diuji dalam mod laporan dengan hos sebenar yang digunakan oleh Firebase Auth, App Check, PDF worker, dan imej PNG. Gunakan dasar yang telah disahkan untuk domain pelepasan sebenar.
+
+
+## Modul Kerusi & Meja (feature branch)
+
+Penyelaras membuka tab KERUSI & MEJA, memilih program, menetapkan kapasiti meja dan memilih satu kaedah sebelum mengaktifkan sesi. Sesi menyimpan salinan senarai nama dan e-mel secara berasingan daripada pusingan cabutan hadiah. Program akses umum memerlukan e-mel Google unik untuk modul ini. Satu sesi tetap bagi setiap program; untuk sesi baharu cipta program lain. Penempatan dan mod dikunci selepas pengaktifan.
+
+- Pilihan 1: tempat duduk unik dijana di server. Peserta memilih nama sendiri, mencabut, melihat keputusan selepas 2 saat dan boleh mengesahkan dalam 10 saat. Tiada QR tempat duduk.
+- Pilihan 2: penyelaras menetapkan setiap meja dan kerusi, kemudian menjana QR kehadiran sah maksimum 8 jam. Menjana semula atau membatalkan QR menyekat pendaftaran baharu menggunakan QR lama. Peserta log masuk, memilih nama sendiri dan mengesahkan kehadiran sebelum menerima tempat duduk. Rekod ulangan tidak menambah kehadiran.
+- QR merupakan pautan bearer yang boleh dikongsi; ia tidak membuktikan lokasi fizikal peserta. E-mel berdaftar menghalang pengguna daripada memilih nama orang lain.
+- Reset atau penggantian senarai hadiah tidak menjejaskan salinan peserta tempat duduk. Tempoh simpanan program sedia ada dan pembersihan rekursif turut meliputi modul ini.
+
+Sebelum deployment, jalankan unit tests, emulator tests dan ujian pelayar sebenar (termasuk imbas QR melalui telefon). Jangan deploy branch ini tanpa QA.
