@@ -51,7 +51,7 @@ const isNameCorrection = (original, name) => editDistance(norm(original), norm(n
 function newRound(names, now, emails) {
   return {
     names,
-    matches: names.length ? makeMatches(names.length) : [],
+    matches: names.length >= 2 ? makeMatches(names.length) : [],
     ...(emails ? { emails } : {}),
     startedAt: now
   };

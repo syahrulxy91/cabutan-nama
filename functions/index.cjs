@@ -9,6 +9,7 @@ const { clean, norm, drawStatus, newRound, makeMatches, canonicalEmail, isNameCo
 const { expiryMillis, isExpired, purgeExpiredPrograms, queueName, retentionDeadline } = require('./retention.cjs');
 
 const { actions: seatingActions, createSeatingHandler } = require('./seating.cjs');
+const { rosterRef, buildRoster, attendingRoster } = require('./roster.cjs');
 
 initializeApp();
 const projects = getFirestore().collection('cabutNamaPrograms');
@@ -149,6 +150,10 @@ async function loadProgram(data, user) {
       throw failure('permission-denied', 'Gunakan akaun Google yang didaftarkan oleh urusetia.');
     }
     const result = snapshot(ref.id, program, round, row, own, Date.now(), ownerView);
+    if (ownerView) {
+      const master = (await tx.get(rosterRef(ref))).data();
+      if (master) result.masterRoster = master.members;
+    }
     const { now } = result;
     if (ownerView || Object.keys(legacy).length) {
       const participants = new Map(Object.entries(legacy));
@@ -211,18 +216,26 @@ async function coordinatorEntry(data, user) {
   return { catalog, program };
 }
 
+function validatedRoster(names, emails, participation, previous) {
+  try { return buildRoster(names, emails, participation, previous); }
+  catch (error) { if (error instanceof RangeError) throw failure('invalid-argument', error.message); throw error; }
+}
+
 async function createProgram(data, user) {
   const title = validatedTitle(data.title);
   const names = validatedNames(data.names);
-  const restricted = data.action === 'create-restricted';
+  const master = data.action === 'create-master';
+  const restricted = master || data.action === 'create-restricted';
   const emails = validatedEmails(data.emails, names, restricted);
+  const roster = master ? validatedRoster(names, emails, data.participation) : null;
+  const gift = roster ? attendingRoster(roster) : { names, emails };
   const operationId = data.operationId;
   if (operationId !== undefined && (typeof operationId !== 'string' || !programIdPattern.test(operationId))) {
     throw failure('invalid-argument', 'Pengenal permintaan tidak sah. Buka semula borang program.');
   }
   const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const operation = operationId ? projects.firestore.collection('cabutNamaCreateOperations').doc(digest([user.uid, operationId])) : null;
-  const fingerprint = operation ? digest([title, names, emails]) : null;
+  const fingerprint = operation ? digest(master ? [title, names, emails, data.participation] : [title, names, emails]) : null;
   const quota = quotas.doc(`create-${user.uid}`);
   const ref = projects.doc(randomUUID());
   const round = randomUUID();
@@ -237,7 +250,8 @@ async function createProgram(data, user) {
     const expiresAt = retentionDeadline(now);
     tx.create(ref, { title, owner: user.uid, round, createdAt: now, expiresAt });
     tx.create(ref.firestore.collection(queueName).doc(ref.id), { expiresAt });
-    tx.create(ref.collection('rounds').doc(round), newRound(names, now, emails));
+    tx.create(ref.collection('rounds').doc(round), newRound(gift.names, now, gift.emails));
+    if (roster) tx.create(rosterRef(ref), roster);
     if (operation) tx.create(operation, { id: ref.id, fingerprint, createdAt: now, expiresAt: new Date(now + 7 * dayMs) });
     tx.set(quota, counter);
     return { id: ref.id };
@@ -275,7 +289,7 @@ async function renameParticipant(tx, roundRef, round, row, raw) {
 async function updateProgram(data, user) {
   if (typeof data.id !== 'string' || !programIdPattern.test(data.id)) throw failure('not-found', 'Program tidak ditemui.');
   const ref = projects.doc(data.id);
-  const roundAction = ['reset', 'reset-list', 'replace', 'replace-restricted'].includes(data.action);
+  const roundAction = ['reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master'].includes(data.action);
   const writeQuota = quotas.doc('write-' + user.uid);
   const roundQuota = quotas.doc('round-' + user.uid);
   return ref.firestore.runTransaction(async tx => {
@@ -295,7 +309,7 @@ async function updateProgram(data, user) {
 }
 
 async function applyUpdate(tx, ref, program, data, user) {
-  const ownerAction = ['rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted'].includes(data.action);
+  const ownerAction = ['rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master'].includes(data.action);
   if (ownerAction) requireOwner(program, user);
   const roundRef = ref.collection('rounds').doc(program.round);
   const round = (await tx.get(roundRef)).data();
@@ -318,7 +332,21 @@ async function applyUpdate(tx, ref, program, data, user) {
     }
     return { passed: 12, count: round.names.length };
   }
-  if (['reset', 'reset-list', 'replace', 'replace-restricted'].includes(data.action)) {
+  if (['reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master'].includes(data.action)) {
+    const existingRoster = (await tx.get(rosterRef(ref))).data();
+    if (data.action === 'replace-master') {
+      const allNames = validatedNames(data.names);
+      const allEmails = validatedEmails(data.emails, allNames, true);
+      const master = validatedRoster(allNames, allEmails, data.participation, existingRoster);
+      const gift = attendingRoster(master);
+      const next = randomUUID(), now = Date.now();
+      tx.set(rosterRef(ref), master);
+      tx.update(roundRef, { endedAt: now });
+      tx.create(ref.collection('rounds').doc(next), newRound(gift.names, now, gift.emails));
+      tx.update(ref, { round: next });
+      return {};
+    }
+    if (existingRoster && data.action !== 'reset') throw failure('failed-precondition', 'Gunakan Senarai Induk untuk mengubah ahli program.');
     const names = data.action === 'reset' ? round.names : data.action === 'reset-list' ? [] : validatedNames(data.names);
     const restricted = data.action === 'replace-restricted' || Boolean(round.emails);
     if (data.action === 'replace' && round.emails) {
@@ -333,6 +361,7 @@ async function applyUpdate(tx, ref, program, data, user) {
     return {};
   }
 
+  if (round.names.length < 2) throw failure('failed-precondition', 'Cabutan hadiah memerlukan sekurang-kurangnya dua peserta hadir.');
   const memberRef = members.doc(user.uid);
   const legacy = round.participants ?? {};
   let participant = (await tx.get(memberRef)).data() ?? (Object.hasOwn(legacy, user.uid) ? legacy[user.uid] : null);
@@ -399,7 +428,7 @@ async function handleRequest(request) {
     return listOwnedPrograms(user);
   }
   if (data.action === 'coordinator-entry') return coordinatorEntry(data, user);
-  if (data.action === 'create' || data.action === 'create-restricted') return createProgram(data, user);
+  if (data.action === 'create' || data.action === 'create-restricted' || data.action === 'create-master') return createProgram(data, user);
   if (data.action === 'get') {
     await reserveRead(user);
     return loadProgram(data, user);
@@ -414,7 +443,7 @@ async function handleRequest(request) {
 
 const measuredActions = new Set([
   'list', 'get', 'coordinator-entry', 'create', 'create-restricted', 'claim', 'edit', 'draw',
-  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', ...seatingActions
+  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master', 'create-master', ...seatingActions
 ]);
 exports.cabutNama = onCall({ region: 'asia-southeast1', maxInstances: 10, enforceAppCheck }, async request => {
   const started = performance.now();
