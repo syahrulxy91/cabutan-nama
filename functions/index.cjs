@@ -10,6 +10,7 @@ const { expiryMillis, isExpired, purgeExpiredPrograms, queueName, retentionDeadl
 
 const { actions: seatingActions, createSeatingHandler } = require('./seating.cjs');
 const { rosterRef, buildRoster, attendingRoster } = require('./roster.cjs');
+const { actions: awardActions, createAwardsHandler } = require('./awards.cjs');
 
 initializeApp();
 const projects = getFirestore().collection('cabutNamaPrograms');
@@ -419,10 +420,13 @@ async function applyUpdate(tx, ref, program, data, user) {
 
 const handleSeating = createSeatingHandler({ projects, quotas, checkQuota, reserveRead, requireActive, requireOwner, failure, programIdPattern, expiryMillis });
 
+const handleAwards = createAwardsHandler({ projects, quotas, checkQuota, reserveRead, requireActive, requireOwner, failure, programIdPattern, expiryMillis });
+
 async function handleRequest(request) {
   const user = caller(request.auth);
   const data = request.data ?? {};
   if (seatingActions.has(data.action)) return handleSeating(data, user);
+  if (awardActions.has(data.action)) return handleAwards(data, user);
   if (data.action === 'list') {
     await reserveRead(user);
     return listOwnedPrograms(user);
@@ -443,7 +447,7 @@ async function handleRequest(request) {
 
 const measuredActions = new Set([
   'list', 'get', 'coordinator-entry', 'create', 'create-restricted', 'claim', 'edit', 'draw',
-  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master', 'create-master', ...seatingActions
+  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', 'replace-master', 'create-master', ...seatingActions, ...awardActions
 ]);
 exports.cabutNama = onCall({ region: 'asia-southeast1', maxInstances: 10, enforceAppCheck }, async request => {
   const started = performance.now();
