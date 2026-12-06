@@ -169,6 +169,9 @@ try {
     assert.equal((await owner.call('create', createDetails)).id, repeated[0].id);
     await creationQuota.delete();
     const readQuota = db.collection('cabutNamaQuotas').doc(`read-${ownerUid}`);
+    // Seed and check the fixed-window quota away from the minute boundary.
+    const remaining = 60_000 - Date.now() % 60_000;
+    if (remaining < 10_000) await new Promise(resolve => setTimeout(resolve, remaining + 100));
     const readWindow = Math.floor(Date.now() / 60_000);
     await readQuota.set({ window: readWindow, count: 120 });
     await assert.rejects(owner.call('get', { id, ownerView: true }), { code: 'functions/resource-exhausted' });
