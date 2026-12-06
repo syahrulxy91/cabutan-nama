@@ -38,3 +38,14 @@ test('attending identity comparison ignores order and aliases but detects member
   assert.equal(sameAttendees(a,{names:['A revised','B'],emails:a.emails}),false);
   assert.equal(sameAttendees(a,{names:['A revised','B'],emails:a.emails},false),true);
 });
+
+test('sharded tally preserves legacy counts and rejects unknown or invalid shards',()=>{
+  const {collectTallies,tallyKey,TALLY_SHARDS}=require('./awards.cjs');
+  const a='00000000-0000-4000-8000-000000000001';
+  const doc=(id,votes)=>({id,get:()=>votes});
+  assert.deepEqual([...collectTallies([{id:a}],[doc(a,1),doc(tallyKey(a,0),2),doc(tallyKey(a,31),3)])],[[a,6]]);
+  assert.throws(()=>collectTallies([{id:a}],[doc(a+'_32',1)]));
+  assert.throws(()=>collectTallies([{id:a}],[doc(a+'_01',1)]));
+  assert.throws(()=>collectTallies([{id:a}],[doc(a+'_0',-1)]));
+  assert.throws(()=>tallyKey(a,TALLY_SHARDS),RangeError);
+});

@@ -1,8 +1,27 @@
-const { randomUUID } = require('node:crypto');
+const { randomUUID, randomInt } = require('node:crypto');
 const { clean, norm, canonicalEmail } = require('./draw.cjs');
 const { rosterRef } = require('./roster.cjs');
 const actions = new Set(['award-get','award-create','award-open','award-close','award-delete-draft','award-vote','award-report']);
 const categoryLimit = 20;
+const TALLY_SHARDS = 32;
+function tallyKey(nomineeId,shard) {
+  if (!Number.isInteger(shard)||shard<0||shard>=TALLY_SHARDS) throw new RangeError('Invalid tally shard');
+  return nomineeId+'_'+shard;
+}
+function collectTallies(nominees,docs) {
+  const allowed=new Set(nominees.map(n=>n.id)), counts=new Map();
+  for(const doc of docs){
+    const match=/^([0-9a-f-]{36})_(\d{1,2})$/.exec(doc.id);
+    // Also read old, unsharded tallies so existing votes survive upgrade.
+    const id=match?match[1]:doc.id;
+    if(!allowed.has(id)||(match&&String(Number(match[2]))!==match[2])||(match&&Number(match[2])>=TALLY_SHARDS))
+      throw new Error('Invalid tally document');
+    const votes=doc.get('votes');
+    if(!Number.isSafeInteger(votes)||votes<0)throw new Error('Invalid tally value');
+    counts.set(id,(counts.get(id)??0)+votes);
+  }
+  return counts;
+}
 
 function rankResults(nominees, counts, voted) {
   const rows = nominees.map(n => ({ id:n.id, name:n.name, votes:counts.get(n.id) ?? 0 }));
@@ -25,6 +44,8 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
       await quota.firestore.runTransaction(async tx=>tx.set(quota,await checkQuota(tx,quota,Date.now(),60000,60)));
     }
     const ref=projects.doc(data.id), categories=ref.collection('popularAwards');
+    // Random shard is independent of voter identity and stable across transaction retries.
+    const shard=data.action==='award-vote'?randomInt(TALLY_SHARDS):null;
     return ref.firestore.runTransaction(async tx=>{
       const head=await tx.get(ref);
       if(!head.exists)throw failure('not-found','Program tidak ditemui.');
@@ -56,9 +77,13 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
         return {ok:true};
       }
       if(read){
-        const all=await tx.get(categories);
+        if(data.action==='award-report' && data.categoryId!=='all' && (typeof data.categoryId!=='string'||!programIdPattern.test(data.categoryId)))
+          throw failure('invalid-argument','Kategori tidak sah.');
+        const target=data.action==='award-report'&&data.categoryId!=='all'?categories.doc(data.categoryId):null;
+        const all=target?await tx.get(target):await tx.get(categories);
+        const categoryDocs=target?(all.exists?[all]:[]):all.docs;
         const visible=[];
-        for(const d of all.docs){
+        for(const d of categoryDocs){
           const cat=d.data();
           const summary={id:d.id,name:cat.name,description:cat.description,status:cat.status,selfVote:cat.selfVote};
           if(ownerView){
@@ -70,9 +95,8 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
               rosterStale:cat.status==='DRAFT'&&cat.rosterRevision!==master?.revision};
             if(complete){
               const tallies=await tx.get(d.ref.collection('tallies'));
-              const allowed=new Set(cat.nominees.map(n=>n.id));
-              if(tallies.docs.some(t=>!allowed.has(t.id)))throw failure('internal','Calon undian tidak sah.');
-              item.results=rankResults(cat.nominees,new Map(tallies.docs.map(t=>[t.id,t.get('votes')])),voted);
+              try{item.results=rankResults(cat.nominees,collectTallies(cat.nominees,tallies.docs),voted);}
+              catch{throw failure('internal','Rekod undian tidak sepadan.');}
             }
             visible.push(item);
           }else{
@@ -129,7 +153,7 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
       if(cat.status!=='OPEN')throw failure('failed-precondition','Kategori tidak dibuka.');
       if(data.confirmed!==true||typeof data.nomineeId!=='string'||!cat.nominees.some(n=>n.id===data.nomineeId)||(!cat.selfVote&&data.nomineeId===member.id))
         throw failure('invalid-argument','Pilih calon yang sah dan sahkan undian.');
-      const tallyRef=categoryRef.collection('tallies').doc(data.nomineeId);
+      const tallyRef=categoryRef.collection('tallies').doc(tallyKey(data.nomineeId,shard));
       const tally=(await tx.get(tallyRef)).data();
       const votes=tally?.votes??0;
       if(!Number.isSafeInteger(votes)||votes<0||votes>=cat.voters.length)throw failure('internal','Rekod undian tidak sah.');
@@ -142,4 +166,4 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
     },read?{readOnly:true}:undefined);
   };
 }
-module.exports={actions,rankResults,readyForResults,createAwardsHandler};
+module.exports={actions,rankResults,readyForResults,createAwardsHandler,collectTallies,tallyKey,TALLY_SHARDS};
