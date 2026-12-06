@@ -1,7 +1,24 @@
-// Raster A4 PDF with browser-rendered Unicode text. No external service or dependency.
+// Raster A4 PDF with browser-rendered Unicode text.
 const W=1240,H=1754,margin=88;
 const encoder=new TextEncoder();
 const dateFormat=new Intl.DateTimeFormat('ms-MY',{dateStyle:'long',timeStyle:'short',timeZone:'Asia/Kuala_Lumpur'});
+const fontFamily='"Cabut PDF Tamil", system-ui, sans-serif';
+const tamil=/[\u0B80-\u0BFF]/u;
+let tamilFont;
+
+async function loadReportFont(report){
+  const hasTamil=tamil.test(report.title)||report.categories.some(category=>
+    tamil.test(category.name)||category.results.some(result=>tamil.test(result.name)));
+  if(!hasTamil||tamilFont?.status==='loaded')return;
+  const source=new URL('./fonts/noto-sans-tamil-v5.3.1.woff2',import.meta.url);
+  tamilFont??=new FontFace('Cabut PDF Tamil',`url("${source.href}")`,{weight:'100 900',unicodeRange:'U+0B80-0BFF'});
+  try{
+    document.fonts.add(await tamilFont.load());
+  }catch{
+    tamilFont=undefined;
+    throw Error('Fon Tamil untuk laporan tidak dapat dimuatkan. Cuba lagi.');
+  }
+}
 function writeWrapped(ctx,text,x,y,maxWidth,lineHeight){
   let line='',lines=[];
   for(const word of String(text??'').split(/\s+/u)){
@@ -20,7 +37,7 @@ function writeWrapped(ctx,text,x,y,maxWidth,lineHeight){
   return y;
 }
 function text(ctx,value,x,y,size=26,color='#17201c',weight=400){
-  ctx.fillStyle=color;ctx.font=weight+' '+size+'px system-ui, sans-serif';ctx.fillText(String(value),x,y);
+  ctx.fillStyle=color;ctx.font=weight+' '+size+'px '+fontFamily;ctx.fillText(String(value),x,y);
 }
 function box(ctx,x,y,w,h,fill){ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);}
 function pageHeader(ctx,report,c,page){
@@ -31,10 +48,10 @@ function pageHeader(ctx,report,c,page){
   text(ctx,'ANUGERAH BINTANG POPULAR',margin,127,45,'#e5c479',750);
   text(ctx,'LAPORAN RASMI KEPUTUSAN UNDIAN',margin,182,24,'#ffffff',600);
   text(ctx,'Program',margin,310,20,'#65736b',600);
-  ctx.font='650 32px system-ui, sans-serif';ctx.fillStyle='#17201c';
+  ctx.font='650 32px '+fontFamily;ctx.fillStyle='#17201c';
   let y=writeWrapped(ctx,report.title,margin,354,W-margin*2,40)+15;
   text(ctx,'Kategori',margin,y,20,'#65736b',600);
-  ctx.font='750 37px system-ui, sans-serif';ctx.fillStyle='#17201c';
+  ctx.font='750 37px '+fontFamily;ctx.fillStyle='#17201c';
   y=writeWrapped(ctx,c.name,margin,y+48,W-margin*2,46)+10;
   text(ctx,c.voted+' / '+c.eligible+' pengundi  ·  100% selesai',margin,y+25,29,'#286644',700);
   text(ctx,'Dijana: '+dateFormat.format(new Date(report.generatedAt))+' (waktu Malaysia)',margin,y+67,22,'#65736b');
@@ -76,6 +93,8 @@ export function buildImagePdf(images,width=W,height=H){
 export async function downloadAwardPdf(report,isCurrent=()=>true,onProgress=()=>{}){
   if(!report?.categories?.length||report.categories.some(c=>!c.complete||c.voted!==c.eligible||!c.eligible||!Array.isArray(c.results)||!c.results.length))
     throw Error('Keputusan belum lengkap.');
+  if(!isCurrent())return;
+  await loadReportFont(report);
   const pages=[];
   let pageNumber=0;
   for(const c of report.categories){
@@ -92,13 +111,13 @@ export async function downloadAwardPdf(report,isCurrent=()=>true,onProgress=()=>
       else{
         box(ctx,0,0,W,H,'#fff');box(ctx,0,0,W,105,'#17201c');
         text(ctx,'ANUGERAH BINTANG POPULAR — SULIT',margin,65,32,'#e5c479',700);
-        ctx.font='700 30px system-ui, sans-serif';ctx.fillStyle='#17201c';
+        ctx.font='700 30px '+fontFamily;ctx.fillStyle='#17201c';
         y=writeWrapped(ctx,c.name,margin,150,W-margin*2,38)+16;
       }
       // Display all tied winners in the ranking; the heading must never imply a sole winner.
       if(cursor===0){
         text(ctx,leaders.length===1?'JUARA KATEGORI':'KEPUTUSAN SERI — '+leaders.length+' CALON',margin,y+24,23,'#9b7937',750);
-        ctx.font='700 36px system-ui, sans-serif';ctx.fillStyle='#17201c';
+        ctx.font='700 36px '+fontFamily;ctx.fillStyle='#17201c';
         y=writeWrapped(ctx,leaders.length===1?leaders[0].name:'Semua calon kedudukan pertama berkongsi jumlah undian tertinggi.',margin,y+74,W-margin*2,42);
         text(ctx,leaders[0].votes+' undian tertinggi',margin,y+8,24,'#286644',650);
         y+=55;
@@ -111,7 +130,7 @@ export async function downloadAwardPdf(report,isCurrent=()=>true,onProgress=()=>
       const begin=cursor;
       while(cursor<c.results.length){
         const r=c.results[cursor];
-        ctx.font='550 27px system-ui, sans-serif';
+        ctx.font='550 27px '+fontFamily;
         // Measure wrapped lines on a separate pass without drawing.
         const nameWidth=690, words=String(r.name).split(/\s+/u);
         let lines=1,line='';
@@ -129,7 +148,7 @@ export async function downloadAwardPdf(report,isCurrent=()=>true,onProgress=()=>
         if(y+rowHeight>H-142)throw Error('Kandungan laporan melebihi ruang halaman.');
         box(ctx,margin,y,W-margin*2,rowHeight,cursor%2===0?'#f2f5f1':'#fff');
         text(ctx,r.rank,margin+17,y+37,27,'#17201c',700);
-        ctx.font='550 27px system-ui, sans-serif';ctx.fillStyle='#17201c';
+        ctx.font='550 27px '+fontFamily;ctx.fillStyle='#17201c';
         writeWrapped(ctx,r.name,margin+115,y+35,nameWidth,34);
         ctx.textAlign='right';text(ctx,r.votes+' ('+(r.votes/c.voted*100).toFixed(1)+'%)',W-margin-15,y+37,24,'#17201c',700);ctx.textAlign='left';
         box(ctx,margin+115,y+rowHeight-27,nameWidth,12,'#dfe6df');
