@@ -464,3 +464,25 @@ nav a[hidden] { display: none; }
 .seating-qr{width:min(100%,260px);margin:1rem auto;background:white;color:#111;padding:0.5rem}
 .seating-qr svg{display:block;width:100%;height:auto}
 @media(max-width:600px){#seating-link{font-size:.7rem}.seat-table{min-width:420px}.seat-capacity{gap:.5rem}}
+
+/* Awards and master roster */
+#awards-link{font-weight:700;text-align:center;line-height:1.15}
+.award-hero{background:#17201c;color:#ead29b;border:1px solid #9b8248;border-radius:var(--radius);padding:clamp(1.2rem,4vw,3rem);margin:1rem 0}
+.award-hero h1{color:inherit;margin:.4rem 0;font-size:clamp(1.4rem,4vw,2.5rem)}
+.award-hero p{color:#e4e0d3;margin:.3rem 0}
+.award-category{margin-block:1rem}
+.award-panel{width:100%;text-align:left;padding:1rem;display:flex;flex-direction:column;gap:.5rem;background:#edf1eb;color:#49534b;border:1px solid #d3dfd1;border-radius:12px}
+.award-panel strong{font-size:.8rem;color:#286644}
+.award-locked,.award-winner{padding:1.25rem;border-radius:12px;margin-block:1rem;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.6rem}
+.award-locked{background:#f1f3ef;color:#43564a}
+.award-locked svg{width:2rem;height:2rem}
+.award-winner{background:#17201c;color:#ead29b}
+.award-winner strong{font-size:1.5rem}
+.award-rank{display:grid;gap:.8rem;margin-bottom:1rem}
+.award-rank-label{display:flex;align-items:center;justify-content:space-between;gap:.75rem;overflow-wrap:anywhere;font-size:.9rem}
+.award-rank-label strong{white-space:normal}
+.award-progress progress,.award-rank progress{width:100%}
+.award-nominees{max-height:22rem;overflow:auto;display:grid;gap:.45rem;padding:.5rem}
+.roster-tag{display:flex;align-items:center;gap:.65rem;padding:.35rem 0;overflow-wrap:anywhere}
+.roster-tag input{flex:none}
+@media(max-width:679px){nav a{min-width:0;flex:1;text-align:center}#awards-link{font-size:.65rem}#seating-link{white-space:normal}}

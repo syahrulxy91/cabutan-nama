@@ -12,6 +12,8 @@ const participantLink = document.querySelector('#participant-link');
 const adminLink = document.querySelector('#admin-link');
 const seatingLink = document.querySelector('#seating-link');
 let seating;
+const awardsLink = document.querySelector('#awards-link');
+let awards, awardSelection;
 const path = {
 gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8C5 9 5 3 8 3c2 0 4 5 4 5Z M12 8c7 1 7-5 4-5-2 0-4 5-4 5Z"/>',
 user:'<circle cx="12" cy="8" r="3.25"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/>',
@@ -82,6 +84,8 @@ function adopt(data){
   if(data.own?.status!=='pending') confirmPolls=0;
 }
 async function refresh({reloadCatalog=false}={}){
+  if(route().awards) return refreshAwards({reloadCatalog});
+  awards=awardSelection=undefined;
   if(route().seating) return refreshSeating({reloadCatalog});
   seating=undefined;
   const version=++requestVersion;
@@ -331,7 +335,7 @@ function reviewName(p){
     (draft.row===undefined?'':'<div class="name-correction"><p>Anda yakin nama anda salah?</p>'+button('EDIT','edit-name',{cls:'secondary'})+'</div>');
 }
 
-const participantHash=(id,step,token)=>step==='kerusi'&&!id?'#/kerusi':'#/peserta'+(id?'/'+encodeURIComponent(id)+(step==='undian'?'/undian':step==='kerusi'?'/kerusi'+(token?'/'+token:''):''):'');
+const participantHash=(id,step,token)=>!id&&step==='anugerah'?'#/anugerah':step==='kerusi'&&!id?'#/kerusi':'#/peserta'+(id?'/'+encodeURIComponent(id)+(step==='undian'?'/undian':step==='kerusi'?'/kerusi'+(token?'/'+token:''):step==='anugerah'?'/anugerah':''):'');
 const reviewLink=p=>participantHash(p.id);
 const drawLink=p=>participantHash(p.id,'undian');
 function showResult(p,e){
@@ -396,7 +400,7 @@ function programLinkForm(){
 }
 function participant(p,showDraw){
   if(!p) return statusPanel('Cabut Nama','Tampal pautan program daripada urusetia atau imbas kod QR.',programLinkForm());
-  if(!p.names.length) return '<section class="card"><h2>'+esc(p.title)+'</h2><p>Urusetia belum memuat naik senarai nama. Semak semula melalui pautan ini apabila senarai tersedia.</p></section>';
+  if(p.names.length<2) return '<section class="card"><h2>'+esc(p.title)+'</h2><p>Cabutan hadiah memerlukan sekurang-kurangnya dua peserta hadir. Anda masih boleh mengakses modul lain melalui navigasi.</p></section>';
   if(showDraw) return '<section class="card participant-card draw-card"><div class="draw-top"><p class="draw-program">'+esc(p.title)+'</p>'+button('Tukar akaun','logout',{cls:'secondary switch-account'})+'</div>'+drawBody(p)+
     '<a class="btn quiet draw-back" href="'+reviewLink(p)+'">'+icon('back')+'Kembali</a></section>';
   const own=selected(p);
@@ -419,24 +423,22 @@ function importModal(p){
     '<div data-import-paste hidden><label class="field">Tampal senarai nama<textarea name="names" rows="6" placeholder="Aina Sofea&#10;Farid Hakim" required disabled></textarea><small>Masukkan satu nama setiap baris.</small></label></div>'+
     button('Semak senarai','',{type:'submit',cls:'wide',symbol:'arrow'})+'<p class="form-error" role="alert"></p></form>');
 }
-function importPreview(p,title,names,previousEmails=new Map()){
+function importPreview(p,title,names,previousEmails=new Map(p?.masterRoster?.map(m=>[m.name,m.email])??[]),previousParticipation=new Map(p?.masterRoster?.map(m=>[m.name,m.attending])??[])){
   openDialog('Semak senarai nama','<p>'+names.length+' baris dikesan. Betulkan ejaan atau padam baris yang tidak diperlukan.</p>'+
     '<form data-form="review-list">'+(p?programField(p):'<input type="hidden" name="title" value="'+esc(title)+'">')+
     '<label class="field">Satu nama setiap baris<textarea name="names" rows="7" required>'+esc(names.join('\n'))+'</textarea></label>'+
     button('Teruskan ke akses peserta','',{type:'submit',cls:'wide',symbol:'arrow'})+'<p class="form-error" role="alert"></p></form>');
   dialog.querySelector('form').rosterEmails=previousEmails;
+  dialog.querySelector('form').rosterParticipation=previousParticipation;
 }
-function accessPreview(p,title,names,previousEmails){
-  openDialog('Akses peserta','<form data-form="save-list">'+(p?programField(p):'<input type="hidden" name="title" value="'+esc(title)+'">')+
-    (p?.names.length?'<p class="list-warning">Senarai baharu membuka pusingan baharu. Rekod cabutan terdahulu akan diarkibkan.</p>':'')+
-    '<label class="field">Akses peserta<select name="access"><option value="restricted" selected>Terhad kepada e-mel berdaftar</option>'+
-    (p?.restricted?'':'<option value="open">Pautan atau QR umum</option>')+'</select></label>'+
-    '<div data-open-warning hidden><p class="list-warning">Sesiapa yang mempunyai pautan dan akaun Google yang disahkan boleh melihat senarai dan memilih nama yang belum diambil.</p>'+
-    '<label class="draw-consent"><input type="checkbox" name="openAcknowledged" required disabled> Saya faham cara akses umum berfungsi.</label></div>'+
-    '<div data-restricted-emails><p>Semak e-mel Google pada setiap baris sebelum menyimpan. Akaun Gmail peribadi boleh digunakan.</p>'+
+function accessPreview(p,title,names,previousEmails=new Map(p?.masterRoster?.map(m=>[m.name,m.email])??[]),previousParticipation=new Map(p?.masterRoster?.map(m=>[m.name,m.attending])??[])){
+  openDialog('Senarai Induk Ahli Organisasi','<form data-form="save-list">'+(p?programField(p):'<input type="hidden" name="title" value="'+esc(title)+'">')+
+    (p?'<p class="list-warning">Simpan senarai akan membuka pusingan cabutan hadiah baharu. Sesi tempat duduk dan kategori undian yang telah dibuka mengekalkan snapshot asal.</p>':'')+
+    '<p>Daftar semua ahli organisasi dengan e-mel Google unik. Tandakan Hadir program bagi ahli yang menyertai cabutan hadiah dan tempat duduk. Semua ahli layak mengundi anugerah.</p>'+
+    '<div class="actions">'+button('Tanda semua hadir','roster-all',{cls:'secondary'})+button('Tanda semua tidak hadir','roster-none',{cls:'secondary'})+'</div>'+
     '<details><summary>Tampal e-mel secara pukal</summary><label class="field">Satu e-mel setiap baris<textarea data-email-list rows="4"></textarea></label>'+button('Isikan pada baris nama','fill-roster-emails',{cls:'secondary'})+'</details><ol class="access-roster">'+
-    names.map((name,index)=>'<li><input type="hidden" name="rosterName" value="'+esc(name)+'"><label class="field"><span>'+esc(name)+'</span><input name="rosterEmail" type="email" inputmode="email" maxlength="254" required aria-label="E-mel Google untuk '+esc(name)+'" value="'+esc(previousEmails?.get(name))+'"><small id="email-error-'+index+'" class="form-error"></small></label></li>').join('')+'</ol></div>'+
-    '<div class="actions">'+button('Kembali ke senarai','review-roster',{cls:'secondary'})+button(p?'Simpan senarai':'Cipta program','',{type:'submit',symbol:'check'})+'</div><p class="form-error" role="alert"></p></form>');
+    names.map((name,index)=>'<li><input type="hidden" name="rosterName" value="'+esc(name)+'"><label class="field"><span>'+esc(name)+'</span><input name="rosterEmail" type="email" inputmode="email" maxlength="254" required aria-label="E-mel Google untuk '+esc(name)+'" value="'+esc(previousEmails.get(name))+'"><small id="email-error-'+index+'" class="form-error"></small></label><label class="roster-tag"><input type="checkbox" name="rosterPresent" value="'+index+'"'+((previousParticipation.get(name)??true)?' checked':'')+'> Hadir program</label><small>Jika tidak ditanda: Tidak hadir program</small></li>').join('')+'</ol>'+
+    '<label class="roster-tag"><input type="checkbox" name="rosterAcknowledged" required> Saya telah menyemak status penyertaan semua ahli.</label><div class="actions">'+button('Kembali ke senarai','review-roster',{cls:'secondary'})+button(p?'Simpan senarai':'Cipta program','',{type:'submit',symbol:'check'})+'</div><p class="form-error" role="alert"></p></form>');
 }
 
 function rosterEmails(form,data,names){
@@ -513,8 +515,8 @@ function admin(p){
     '<div class="stats"><div class="stat"><strong>'+p.names.length+'</strong><span>Jumlah penerima</span></div><div class="stat"><strong>'+count+'</strong><span>Disahkan</span></div><div class="stat"><strong>'+(p.names.length-count)+'</strong><span>Belum selesai</span></div></div>'+
     note(retentionInfo(p))+
     '<div class="grid admin-grid"><div class="admin-tools"><section class="card share-card"><h2>Kongsi penyertaan</h2><p>'+(p.restricted?'Penyertaan terhad kepada e-mel yang didaftarkan.':'Pemegang pautan dengan akaun Google yang disahkan boleh melihat senarai dan memilih nama.')+'</p><div class="qr">'+qrGraphic(url)+'</div><label class="field">Pautan program<input type="url" value="'+esc(url)+'" readonly></label><div class="actions">'+button('Salin pautan','copy',{symbol:'link',cls:'secondary'})+'<a class="btn quiet" href="'+esc(url)+'">Buka paparan peserta</a></div></section>'+
-    '<section class="card"><details class="advanced-tools"><summary>Pengurusan lanjutan</summary><div class="actions">'+button('Reset senarai nama','reset-list',{cls:'danger-outline',disabled:!p.names.length})+'</div><div class="actions">'+button('Ujian padanan','acceptance-test',{cls:'secondary',symbol:'check',disabled:p.names.length<2})+'</div></details></section></div>'+
-    '<div class="admin-records"><section class="card"><h2>Senarai penerima</h2><div class="actions">'+button('Muat naik senarai nama','import-list',{symbol:'file'})+'</div>'+
+    '<section class="card"><details class="advanced-tools"><summary>Pengurusan lanjutan</summary><div class="actions">'+button('Reset senarai nama','reset-list',{cls:'danger-outline',disabled:!p.names.length||Boolean(p.masterRoster)})+'</div><div class="actions">'+button('Ujian padanan','acceptance-test',{cls:'secondary',symbol:'check',disabled:p.names.length<2})+'</div></details></section></div>'+
+    '<div class="admin-records"><section class="card"><h2>Senarai Induk Ahli Organisasi</h2><div class="actions">'+button('Muat naik senarai nama','import-list',{symbol:'file'})+(p.masterRoster?button('Edit senarai & status hadir','edit-master',{cls:'secondary'}):'')+'</div>'+(p.masterRoster?masterRosterSummary(p.masterRoster):'<p>Program legasi: muat naik semula senarai penuh untuk mengaktifkan Anugerah Bintang Popular.</p>')+'<h3>Peserta cabutan hadiah</h3>'+
     (p.names.length?'<details class="admin-name-list"><summary>Lihat '+p.names.length+' nama</summary><ul>'+p.names.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details>':'<p>Belum ada nama. Muat naik fail untuk membuka cabutan.</p>')+'</section>'+
     '<section class="card"><div class="card-head"><h2>Rekod cabutan</h2>'+statusFor(p)+'</div><label class="field">Cari rekod<input id="record-search" type="search" placeholder="Nama peserta, e-mel atau penerima" value="'+esc(query)+'"></label><div id="records">'+records(p,query)+'</div><div class="actions">'+button('Muat semula rekod','refresh',{cls:'secondary',symbol:'clock'})+'</div></section></div></div>';
 }
@@ -527,6 +529,10 @@ function resetModal(p,resetList=false){
 }
 function route(url=location){
   const hash=url.hash;
+  if(hash==='#/urus/anugerah') return {isAdmin:true,awards:true};
+  if(hash==='#/anugerah') return {awards:true,step:'anugerah'};
+  const awardMatch=/^#\/peserta\/([^/]+)\/anugerah\/?$/.exec(hash);
+  if(awardMatch) return programIdPattern.test(awardMatch[1])?{id:awardMatch[1],awards:true,step:'anugerah'}:{invalid:true};
   if(hash==='#/urus/kerusi') return {isAdmin:true,seating:true};
   if(hash==='#/kerusi') return {seating:true,step:'kerusi'};
   const seatMatch=/^#\/peserta\/([^/]+)\/kerusi(?:\/([A-Za-z0-9_-]{32}))?$/.exec(hash);
@@ -559,7 +565,7 @@ function render(){
   clearTimeout(revealTimer);
   clearInterval(countdownTimer);
   clearTimeout(retentionTimer);
-  const {isAdmin,step,invalid,seating:seatPage}=route();
+  const {isAdmin,step,invalid,seating:seatPage,awards:awardPage}=route();
   const p=program;
   const coordinator=Boolean(account&&mode==='coordinator');
   const showDraw=Boolean(account&&mode&&!isAdmin&&!invalid&&step==='undian'&&p?.own);
@@ -575,11 +581,16 @@ function render(){
     seatingLink.href=coordinator&&isAdmin?'#/urus/kerusi':participantHash(route().id||participantId,'kerusi',seatPage?route().token:undefined);
     if(seatPage) seatingLink.setAttribute('aria-current','page'); else seatingLink.removeAttribute('aria-current');
   }
+  if(awardsLink){
+    awardsLink.hidden=!account||!mode||showDraw;
+    awardsLink.href=coordinator&&isAdmin?'#/urus/anugerah':participantHash(route().id||participantId,'anugerah');
+    if(awardPage) awardsLink.setAttribute('aria-current','page');else awardsLink.removeAttribute('aria-current');
+  }
   const participantTarget=participantHash(isAdmin&&coordinator?adminId||participantId:participantId);
   participantLink.href=brandLink.href=participantTarget;
-  if(coordinator&&isAdmin&&!seatPage) adminLink.setAttribute('aria-current','page');
+  if(coordinator&&isAdmin&&!seatPage&&!awardPage) adminLink.setAttribute('aria-current','page');
   else adminLink.removeAttribute('aria-current');
-  if(!isAdmin&&!seatPage) participantLink.setAttribute('aria-current','page');
+  if(!isAdmin&&!seatPage&&!awardPage) participantLink.setAttribute('aria-current','page');
   else participantLink.removeAttribute('aria-current');
   if(authProblem){
     app.innerHTML=loginPanel(authProblem);
@@ -607,6 +618,11 @@ function render(){
   if(invalid||(loadProblem&&(!showDraw||!drawNeedsCheck))){
     app.innerHTML=statusPanel('Cabut Nama',invalid?'Pautan program tidak sah. Semak pautan atau minta QR baharu daripada urusetia.':loadProblem,
       (invalid?'':refreshButton())+(isAdmin?'':programLinkForm()));
+    return;
+  }
+  if(awardPage){
+    app.innerHTML=renderAwards(awards,isAdmin);
+    if(awards?.expiresAt)retentionTimer=setTimeout(refresh,Math.max(0,Math.min(awards.expiresAt-Date.now()-awards.clockOffset,2147483647)));
     return;
   }
   if(seatPage){
@@ -726,6 +742,7 @@ app.addEventListener('click',async ev=>{
     if(action==='login-coordinator') return enterMode('coordinator',btn);
     if(action==='logout') return await logout();
     if(action.startsWith('seat-')) return await seatingAction(action,btn);
+    if(action.startsWith('award-')) return await awardAction(action,btn);
     if((action==='refresh'||action==='refresh-programs')&&!loading){
       drawReadRetries=0;
       return await refresh({reloadCatalog:action==='refresh-programs'});
@@ -734,6 +751,7 @@ app.addEventListener('click',async ev=>{
       if(action==='create') return importModal();
       if(!p) return;
       if(action==='import-list') return importModal(p);
+      if(action==='edit-master'&&p.masterRoster)return importPreview(p,p.title,p.masterRoster.map(m=>m.name));
       if(action==='rename') return renameModal(p);
       if(action==='acceptance-test'){
         btn.disabled=true;
@@ -821,6 +839,9 @@ dialog.addEventListener('click',ev=>{
     feedback.textContent='';
     inputs[0]?.focus();
   }
+  if(action==='roster-all'||action==='roster-none'){
+    for(const field of ev.target.closest('form').querySelectorAll('[name=rosterPresent]'))field.checked=action==='roster-all';
+  }
   if(action==='review-roster'){
     const form=ev.target.closest('form');
     const data=new FormData(form);
@@ -828,7 +849,8 @@ dialog.addEventListener('click',ev=>{
     if(!hasTarget||program?.id===hasTarget&&program.revision===data.get('revision')){
       const names=data.getAll('rosterName');
       const emails=Array.from(form.querySelectorAll('[name=rosterEmail]'),input=>input.value);
-      importPreview(hasTarget?program:null,data.get('title'),names,new Map(names.map((name,index)=>[name,emails[index]])));
+      const present=new Set(data.getAll('rosterPresent').map(Number));
+      importPreview(hasTarget?program:null,data.get('title'),names,new Map(names.map((name,index)=>[name,emails[index]])),new Map(names.map((name,index)=>[name,present.has(index)])));
     }
   }
   if(action==='login-user'||action==='login-coordinator'){
@@ -865,6 +887,7 @@ app.addEventListener('change',ev=>{
     if(fields){fields.hidden=ev.target.value!=='PRE_ASSIGNED'; for(const input of fields.querySelectorAll('input')) input.disabled=fields.hidden;}
     return;
   }
+  if((route().seating||route().awards)&&ev.target.id!=='admin-program')return;
   if(ev.target.matches('.draw-consent input')){
     app.querySelector('[data-act="draw"]').disabled=!canDraw();
     return;
@@ -923,22 +946,23 @@ async function submit(ev){
       return;
     }
     if(action==='review-list'){
-      accessPreview(target?p:null,data.get('title'),validateNames(splitNames(data.get('names'))),form.rosterEmails);
+      accessPreview(target?p:null,data.get('title'),validateNames(splitNames(data.get('names'))),form.rosterEmails,form.rosterParticipation);
       return;
     }
     if(action==='save-list'){
       const names=validateNames(data.getAll('rosterName'));
-      const restricted=data.get('access')==='restricted';
-      if(!restricted&&data.get('openAcknowledged')!=='on') throw new Error('Sahkan pilihan akses umum sebelum menyimpan.');
-      const emails=restricted?rosterEmails(form,data,names):undefined;
-      if(target) await request(restricted?'replace-restricted':'replace',p,{names,emails});
+      if(data.get('rosterAcknowledged')!=='on')throw Error('Sahkan status penyertaan semua ahli.');
+      const emails=rosterEmails(form,data,names);
+      const present=new Set(data.getAll('rosterPresent').map(Number));
+      const participation=names.map((_,i)=>present.has(i));
+      if(target) await request('replace-master',p,{names,emails,participation});
       else{
-        const details=JSON.stringify([data.get('title'),names,emails]);
+        const details=JSON.stringify([data.get('title'),names,emails,participation]);
         if(form.dataset.submission!==details){
           form.dataset.submission=details;
           form.dataset.operationId=crypto.randomUUID();
         }
-        const created=await firebase.call(restricted?'create-restricted':'create',{title:data.get('title'),names,emails,operationId:form.dataset.operationId});
+        const created=await firebase.call('create-master',{title:data.get('title'),names,emails,participation,operationId:form.dataset.operationId});
         if(version!==requestVersion) return;
         adminId=created.id;
       }
@@ -956,6 +980,8 @@ async function submit(ev){
 }
 dialog.addEventListener('submit',submit);
 app.addEventListener('submit',ev=>{
+  const awardForm=route().awards?ev.target.closest('[data-award-form]'):null;
+  if(awardForm?.dataset?.awardForm){ev.preventDefault();return submitAward(awardForm);}
   const seatForm=route().seating?ev.target.closest('[data-seat-form]'):null;
   if(seatForm?.dataset?.seatForm){ev.preventDefault();return submitSeating(seatForm);}
   const form=ev.target.closest('[data-form="join-program"]');
@@ -970,7 +996,7 @@ app.addEventListener('submit',ev=>{
     form.querySelector('.form-error').textContent='Gunakan pautan peserta yang dikongsi oleh urusetia.';
     return;
   }
-  history.replaceState(null,'',destination.seating||route().seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
+  history.replaceState(null,'',destination.awards||route().awards?participantHash(destination.id,'anugerah'):destination.seating||route().seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
   rememberParticipantRoute();
   program=undefined;
   nameChoice=editedName=undefined;
@@ -1097,6 +1123,104 @@ async function submitSeating(form){
     if(version===requestVersion){if(action==='seat-configure')await refresh();else{adoptSeating(value);render();}}
   }catch(error){if(version===requestVersion){if(temporaryFailure(error))await refresh();else form.querySelector('.form-error').textContent=error.message;}}
   finally{if(btn.isConnected)btn.disabled=false;}
+}
+
+
+function masterRosterSummary(members){
+  const count=members.filter(m=>m.attending).length;
+  return '<div class="stats"><div class="stat"><strong>'+members.length+'</strong><span>Jumlah ahli</span></div><div class="stat"><strong>'+count+'</strong><span>Hadir program</span></div><div class="stat"><strong>'+(members.length-count)+'</strong><span>Tidak hadir</span></div></div><details><summary>Lihat semua ahli</summary><div class="table-wrap"><table><thead><tr><th>Nama</th><th>Status penyertaan</th></tr></thead><tbody>'+members.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+(m.attending?'Hadir program':'Tidak hadir program')+'</td></tr>').join('')+'</tbody></table></div></details>';
+}
+async function refreshAwards({reloadCatalog=false}={}){
+  const version=++requestVersion,r=route();
+  awards=awardSelection=program=seating=undefined;loadProblem='';
+  loading=Boolean(account&&mode&&(r.isAdmin?mode==='coordinator':r.id));render();
+  if(!loading){focusView();return;}
+  try{
+    let id=r.id;
+    if(r.isAdmin){
+      const owned=reloadCatalog||!catalogLoaded?await firebase.call('list'):catalog;
+      if(version!==requestVersion)return;
+      catalog=owned;catalogLoaded=true;id=owned.some(p=>p.id===adminId)?adminId:owned[0]?.id;
+      adminId=id??'';adminHintTrusted=Boolean(id);saveEntrySession();
+    }
+    if(id){
+      const value=await firebase.call('award-get',{id,ownerView:Boolean(r.isAdmin)});
+      if(version!==requestVersion)return;
+      awards={...value,clockOffset:value.now-Date.now()};
+    }
+  }catch(error){if(version===requestVersion)loadProblem=error.message||'Anugerah tidak dapat dimuatkan.';}
+  finally{if(version===requestVersion){loading=false;render();focusView();}}
+}
+const awardButton=(label,action,id,disabled=false,secondary=false)=>'<button type="button" class="btn '+(secondary?'secondary':'')+'" data-act="'+action+'" data-category="'+esc(id)+'"'+(disabled?' disabled':'')+'>'+esc(label)+'</button>';
+function awardResults(c){
+  if(!c.complete||!Array.isArray(c.results))return '<div class="award-locked" role="status">'+icon('shield')+'<strong>KEPUTUSAN DIKUNCI</strong><p>Menunggu '+(c.eligible-c.voted)+' ahli. Graf, juara dan PDF hanya tersedia selepas 100% undian.</p></div>';
+  const winners=c.results.filter(r=>r.rank===1);
+  return '<div class="award-winner"><small>'+(winners.length>1?'KEPUTUSAN SERI':'JUARA KATEGORI')+'</small><strong>'+winners.map(r=>esc(r.name)).join(' · ')+'</strong><span>'+winners[0].votes+' undian</span></div><div class="award-rank">'+c.results.map(r=>'<div><div class="award-rank-label"><span>'+r.rank+'. '+esc(r.name)+'</span><strong>'+r.votes+' undi ('+(r.votes/c.voted*100).toFixed(1)+'%)</strong></div><progress aria-label="'+esc(r.name)+'" value="'+r.votes+'" max="'+c.voted+'"></progress></div>').join('')+'</div>'+awardButton('MUAT TURUN PDF KATEGORI','award-report',c.id);
+}
+function renderAwards(s,owner){
+  const header='<section class="award-hero"><div><p>UNDIAN RAHSIA AHLI ORGANISASI</p><h1>ANUGERAH BINTANG POPULAR</h1>'+(s?'<p>'+esc(s.title)+'</p>':'')+'</div></section>';
+  if(owner){
+    const selector='<div class="program-choice"><label class="field">Program<select id="admin-program">'+programsOptions(adminId)+'</select></label><a class="btn secondary" href="#/urus">Kembali ke Urusetia</a></div>';
+    if(!s)return header+selector+statusPanel('Program anda','Cipta program melalui Urusetia dahulu.');
+    if(!s.hasRoster)return header+selector+statusPanel('Senarai Induk diperlukan','Muat naik semua nama dan e-mel ahli melalui Urusetia sebelum mencipta kategori.');
+    const link=new URL(participantHash(s.id,'anugerah'),location.origin+location.pathname).href;
+    const form='<section class="card"><h2>Cipta kategori</h2><p>Pilih calon daripada semua ahli, termasuk yang tidak hadir program. Kelayakan pengundi dikunci apabila kategori dibuka.</p><form data-award-form="create"><label class="field">Nama kategori<input name="name" maxlength="100" required></label><label class="field">Penerangan<textarea name="description" maxlength="400" rows="2"></textarea></label><label class="roster-tag"><input type="checkbox" name="selfVote"> Benarkan undi diri sendiri</label><fieldset><legend>Senarai calon</legend><div class="actions">'+button('Pilih semua calon','award-all',{cls:'secondary'})+button('Kosongkan pilihan','award-none',{cls:'secondary'})+'</div><div class="award-nominees">'+s.members.map(m=>'<label class="roster-tag"><input type="checkbox" name="nominee" value="'+esc(m.id)+'" checked> '+esc(m.name)+(m.attending?'':' (tidak hadir program)')+'</label>').join('')+'</div></fieldset><button class="btn" type="submit">Cipta kategori draf</button><p class="form-error" role="alert"></p></form></section>';
+    const allComplete=s.categories.length>0&&s.categories.every(c=>c.complete);
+    return header+selector+'<section class="card"><h2>Dashboard penyelaras</h2><div class="stats"><div class="stat"><strong>'+s.members.length+'</strong><span>Ahli dalam senarai semasa</span></div><div class="stat"><strong>'+s.categories.length+'</strong><span>Kategori</span></div><div class="stat"><strong>'+s.categories.filter(c=>c.complete).length+'</strong><span>Kategori selesai</span></div></div><label class="field">Pautan undian organisasi<input readonly value="'+esc(link)+'"></label><div class="actions"><a class="btn secondary" href="'+esc(link)+'">Undi sebagai ahli</a>'+button('Muat semula progress','refresh',{cls:'secondary'})+awardButton('MUAT TURUN PDF KESELURUHAN','award-report','all',!allComplete)+'</div><p>Keputusan hanya tersedia selepas semua ahli dalam snapshot kategori mengundi.</p></section>'+form+s.categories.map(c=>{
+      const draft=c.status==='DRAFT';
+      const controls=draft?awardButton('Buka undian','award-open',c.id,c.rosterStale)+awardButton('Padam draf','award-delete-draft',c.id,false,true):c.complete?'':c.status==='OPEN'?awardButton('Tutup sementara','award-close',c.id,false,true):awardButton('Buka semula','award-open',c.id);
+      return '<section class="card award-category"><div class="card-head"><h2>'+esc(c.name)+'</h2>'+tag(c.complete?'Selesai':draft?'Draf':c.status==='OPEN'?'Dibuka':'Ditutup')+'</div><p>'+esc(c.description)+'</p>'+(draft?'<p>'+c.nominees.length+' calon. '+(c.rosterStale?'Senarai ahli berubah; padam draf dan cipta semula.':'Buka kategori untuk mengunci senarai pengundi.')+'</p>':'<div class="award-progress"><div class="award-rank-label"><strong>'+c.voted+' / '+c.eligible+' telah mengundi</strong><span>'+Math.floor(c.voted/c.eligible*100)+'%</span></div><progress value="'+c.voted+'" max="'+c.eligible+'" aria-label="Progress undian"></progress></div>'+awardResults(c))+'<div class="actions">'+controls+'</div></section>';
+    }).join('');
+  }
+  if(!s)return header+statusPanel('Sertai undian','Buka pautan program daripada penyelaras.',programLinkForm());
+  const done=s.categories.filter(c=>c.voted).length;
+  return header+'<section class="card"><h2>Undian anda</h2><p>'+done+' / '+s.categories.length+' kategori selesai. Pilihan calon adalah rahsia dan muktamad.</p><progress value="'+done+'" max="'+Math.max(1,s.categories.length)+'"></progress><div class="actions">'+button('Muat semula','refresh',{cls:'secondary'})+'</div></section>'+
+    (s.categories.length?s.categories.map(c=>{
+      if(c.voted)return '<section class="card award-category"><button class="award-panel" type="button" disabled><span>'+esc(c.name)+'</span><strong>TELAH MENGUNDI</strong></button></section>';
+      if(c.status!=='OPEN')return '<section class="card award-category"><button class="award-panel" type="button" disabled><span>'+esc(c.name)+'</span><strong>UNDIAN DITUTUP</strong></button></section>';
+      if(awardSelection!==c.id)return '<section class="card award-category">'+awardButton(c.name+' — MULA MENGUNDI','award-select',c.id)+'</section>';
+      return '<section class="card award-category"><h2>'+esc(c.name)+'</h2><p>'+esc(c.description)+'</p><form data-award-form="vote"><input type="hidden" name="category" value="'+esc(c.id)+'"><fieldset><legend>Pilih seorang calon</legend><div class="award-nominees">'+c.nominees.map(n=>'<label class="roster-tag"><input type="radio" name="nominee" value="'+esc(n.id)+'" required> '+esc(n.name)+'</label>').join('')+'</div></fieldset><label class="roster-tag"><input type="checkbox" name="confirmed" required> Saya sahkan undian ini muktamad.</label><div class="actions">'+button('Kembali','award-cancel',{cls:'secondary'})+'<button class="btn" type="submit">HANTAR UNDIAN</button></div><p class="form-error" role="alert"></p></form></section>';
+    }).join(''):'<section class="card"><p>Tiada kategori undian dibuka untuk akaun anda.</p></section>');
+}
+async function awardAction(action,btn){
+  if(!awards||loading||!account)return;
+  const s=awards,version=requestVersion,categoryId=btn.dataset.category;
+  if(action==='award-select'){awardSelection=categoryId;render();return;}
+  if(action==='award-cancel'){awardSelection=undefined;render();return;}
+  if(action==='award-all'||action==='award-none'){for(const el of btn.closest('form').querySelectorAll('[name=nominee]'))el.checked=action==='award-all';return;}
+  if(action==='award-open'&&!window.confirm('Buka kategori ini? Senarai pengundi dan calon akan dikunci.'))return;
+  if(action==='award-close'&&!window.confirm('Tutup undian sementara? Keputusan kekal dikunci sehingga 100%.'))return;
+  if(action==='award-delete-draft'&&!window.confirm('Padam kategori draf ini?'))return;
+  btn.disabled=true;
+  try{
+    const value=await firebase.call(action,{id:s.id,categoryId});
+    if(version!==requestVersion)return;
+    if(action==='award-report'){
+      const {downloadAwardPdf}=await import('./awards-pdf.mjs');
+      if(version===requestVersion&&account&&route().isAdmin)await downloadAwardPdf(value,()=>version===requestVersion&&Boolean(account)&&route().isAdmin);
+    }else await refresh();
+  }catch(error){if(version===requestVersion)toast(error.message);}
+  finally{if(btn.isConnected)btn.disabled=false;}
+}
+async function submitAward(form){
+  if(!awards||loading||!account)return;
+  const s=awards,version=requestVersion,data=new FormData(form),btn=form.querySelector('[type=submit]');
+  if(btn.disabled)return;btn.disabled=true;
+  const voting=form.dataset.awardForm==='vote';
+  try{
+    let action,payload;
+    if(voting){
+      if(data.get('confirmed')!=='on'||!data.get('nominee'))throw Error('Pilih calon dan sahkan undian.');
+      action='award-vote';payload={categoryId:data.get('category'),nomineeId:data.get('nominee'),confirmed:true};
+    }else{
+      action='award-create';payload={name:data.get('name'),description:data.get('description'),selfVote:data.get('selfVote')==='on',nominees:data.getAll('nominee'),rosterRevision:s.rosterRevision};
+    }
+    await firebase.call(action,{id:s.id,...payload});
+    if(version===requestVersion)await refresh();
+  }catch(error){if(version===requestVersion){
+    if(voting&&temporaryFailure(error)){await refresh();toast('Semak status kategori sebelum mencuba lagi.');}
+    else form.querySelector('.form-error').textContent=error.message;
+  }}finally{if(btn.isConnected)btn.disabled=false;}
 }
 
 const splitNames=text=>String(text??'').split(/\r\n|\n|\r/).map(clean).filter(Boolean);
