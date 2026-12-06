@@ -89,3 +89,16 @@ Penyelaras membuka tab KERUSI & MEJA, memilih program, menetapkan kapasiti meja 
 - Reset atau penggantian senarai hadiah tidak menjejaskan salinan peserta tempat duduk. Tempoh simpanan program sedia ada dan pembersihan rekursif turut meliputi modul ini.
 
 Sebelum deployment, jalankan unit tests, emulator tests dan ujian pelayar sebenar (termasuk imbas QR melalui telefon). Jangan deploy branch ini tanpa QA.
+
+
+## Master Roster dan Anugerah Bintang Popular (V2 feature branch)
+
+- UI cipta atau ganti senarai menyimpan semua ahli organisasi (2–250), e-mel Google unik, serta checkbox penyertaan program. Status ini bukan check-in QR sebenar. ID ahli dikekalkan berdasarkan e-mel kanonik apabila senarai diganti.
+- Cabutan hadiah menggunakan ahli bertanda hadir sahaja. Sesi tempat duduk baharu menggunakan pusingan peserta hadir tersebut. Jika kurang dua peserta hadir, cabutan hadiah tidak dibuka; satu peserta masih boleh menerima tempat duduk. Program lama kekal dengan data asal sehingga penyelaras memuat naik Master Roster.
+- Menggantikan Master Roster membuka pusingan hadiah baharu, tetapi tidak mengubah snapshot tempat duduk atau kategori yang pernah dibuka. Gunakan senarai penuh yang betul sebelum membuka sesi. Draf kategori yang roster-nya berubah perlu dipadam dan dicipta semula.
+- Penyelaras mencipta sehingga 20 kategori draf, memilih calon dan menentukan sama ada undi diri sendiri dibenarkan. Semua ahli dalam snapshot semasa pembukaan kategori layak mengundi, termasuk ahli tidak hadir dan penyelaras yang berdaftar. Tutup sementara/buka semula tidak mengubah kelayakan atau undian.
+- Satu undian muktamad bagi setiap ahli bagi setiap kategori. Resit hanya menyimpan status telah mengundi; tally calon disimpan berasingan dan kedua-duanya ditulis secara atomik. Tiada padanan pengundi-calon disimpan secara eksplisit. Akses pentadbir infrastruktur/masa commit masih boleh mendedahkan korelasi; kerahsiaan di peringkat aplikasi bukan sistem pengundian kriptografi tanpa nama.
+- Penyelaras melihat progress berdasarkan snapshot pengundi, tetapi keputusan, ranking dan laporan dikunci di backend sehingga semua ahli kategori mengundi (100%). Tiada override. Seri dikekalkan. Pengguna biasa tidak pernah menerima tally. Laporan PDF sahaja, per kategori atau keseluruhan apabila semua kategori selesai; PDF A4 raster dibina tempatan selepas callable mengesahkan akses. Tiada eksport Excel/CSV dan tiada perkhidmatan PDF luar.
+- Semua data modul berada di bawah program dan tertakluk kepada tempoh simpanan sedia ada. Reset hadiah tidak memadam keputusan anugerah.
+
+QA bersepadu (ditangguhkan sehingga arahan ujian): npm ci, npm ci --prefix functions, npm run build, npm test, suite emulator sedia ada, scripts/seating-emulator-test.mjs dan scripts/awards-emulator-test.mjs. Uji juga PDF kategori/semua kategori pada pelayar sebenar, Android/iPhone, 250 pengundi serentak dan concurrency tally Firestore. Jangan deploy sebelum gate lulus.

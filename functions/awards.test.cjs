@@ -1,0 +1,31 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const { buildRoster, attendingRoster }=require('./roster.cjs');
+const { rankResults, readyForResults }=require('./awards.cjs');
+
+test('master roster keeps non-attendees eligible for awards but not gift or seating',()=>{
+  const roster=buildRoster(['A','B','C'],['a@gmail.com','b@gmail.com','c@gmail.com'],[true,false,true]);
+  assert.equal(roster.members.length,3);
+  assert.deepEqual(attendingRoster(roster),{names:['A','C'],emails:['a@gmail.com','c@gmail.com']});
+});
+test('member identity remains stable across reorder and Gmail aliases',()=>{
+  const old=buildRoster(['A','B'],['ab@gmail.com','b@gmail.com'],[true,false]);
+  const next=buildRoster(['B','A'],['b@gmail.com','a.b+tag@gmail.com'],[true,false],old);
+  assert.equal(next.members[1].id,old.members[0].id);
+  assert.equal(next.members[0].id,old.members[1].id);
+  assert.notEqual(next.revision,old.revision);
+});
+test('missing or invalid participation flags are rejected',()=>{
+  assert.throws(()=>buildRoster(['A'],['a@gmail.com'],[]),RangeError);
+  assert.throws(()=>buildRoster(['A'],['a@gmail.com'],['false']),RangeError);
+});
+test('results are released only at exact nonzero 100% completion',()=>{
+  for(const [eligible,voted] of [[0,0],[100,99],[100,101],[1,0]])assert.equal(readyForResults(eligible,voted),false);
+  assert.equal(readyForResults(100,100),true);
+});
+test('ranking is descending with explicit ties and zero votes included',()=>{
+  const nominees=[{id:'a',name:'A'},{id:'b',name:'B'},{id:'c',name:'C'},{id:'d',name:'D'}];
+  const rows=rankResults(nominees,new Map([['a',2],['b',4],['c',4]]),10);
+  assert.deepEqual(rows.map(r=>[r.id,r.rank,r.votes]),[['b',1,4],['c',1,4],['a',3,2],['d',4,0]]);
+  assert.throws(()=>rankResults(nominees,new Map([['a',5]]),10),/integrity/);
+});
