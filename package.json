@@ -2,6 +2,9 @@
   "name": "cabutan-nama-web",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.12.0 <25"
+  },
   "scripts": {
     "build": "node scripts/build.mjs && node scripts/copy-pdf.mjs",
     "test": "node --test functions/*.test.cjs scripts/*.test.mjs"

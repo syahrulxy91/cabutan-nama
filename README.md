@@ -15,24 +15,31 @@ Versi ini menggunakan Google Sign-In, Cloud Firestore, Cloud Functions di `asia-
 
 ## Uji pada komputer
 
-Gunakan Node.js 22.13 atau lebih baharu dalam siri 22 dan Java 21. Buka PowerShell di folder yang mengandungi fail ini.
+Gunakan Node.js 24.12.0 atau lebih baharu dalam siri 24 untuk binaan web, SDK web dan ujian natif di akar repositori. Cloud Functions menggunakan Node.js 22 seperti ditetapkan dalam `functions/package.json` dan `firebase.json`. Emulator Firestore memerlukan Java 21. Fail `.nvmrc` di akar dan dalam `functions/` menyatakan versi yang digunakan untuk QA.
+
+Dalam PowerShell di akar repositori, aktifkan Node.js 24 dan pasang kebergantungan web:
 
 ```powershell
-npm ci
-npm ci --prefix functions
-npm run build
-npm test
-npx -y firebase-tools@15.36.0 emulators:exec --only auth,firestore,functions --project demo-cabutan-nama "node scripts/emulator-test.mjs"
-npx -y firebase-tools@15.36.0 emulators:start --only auth,firestore,functions,hosting --project demo-cabutan-nama
+npm.cmd ci --engine-strict
+npm.cmd run build
 ```
 
-Buka `http://127.0.0.1:5000/#/urus` dan gunakan akaun ujian Google yang disediakan oleh Auth Emulator.
+Aktifkan Node.js 22 dan pasang kebergantungan Functions. Tetapkan `CABUT_WEB_NODE` kepada laluan mutlak binari Node.js 24 sebenar supaya pertukaran versi pada `PATH` tidak menukar binari yang digunakan oleh lekapan SDK web.
+
+```powershell
+npm.cmd ci --prefix functions --engine-strict
+$env:CABUT_WEB_NODE = 'C:\path\to\node-v24.22.3\node.exe'
+npx.cmd -y firebase-tools@15.36.0 emulators:exec --only auth,firestore,functions --project demo-cabutan-nama 'node scripts/run-emulator-checks.cjs'
+npx.cmd -y firebase-tools@15.36.0 emulators:start --only auth,firestore,functions,hosting --project demo-cabutan-nama
+```
+
+Untuk ujian unit penuh, aktifkan semula Node.js 24 selepas memasang kedua-dua set kebergantungan dan jalankan `npm test` di akar repositori. Buka `http://127.0.0.1:5000/#/urus` semasa emulator berjalan dan gunakan akaun ujian Google yang disediakan oleh Auth Emulator.
 
 ## Terbitkan ke cabutan-nama
 
 1. Sahkan projek `cabutan-nama` menggunakan Cloud Firestore Native, dengan pangkalan data `(default)`. Sahkan penyedia Google aktif dan domain Hosting yang digunakan tersenarai dalam Authentication → Settings → Authorized domains.
 2. Pastikan projek menggunakan pelan Blaze untuk Cloud Functions. Semak tetapan dan Rules sedia ada sebelum deploy. Fail `firestore.rules` di sini menolak semua akses terus daripada klien; jika pangkalan data dikongsi dengan aplikasi lain, gabungkan peraturan dengan Rules sedia ada sebelum deploy.
-3. Daripada folder projek, log masuk serta semak pangkalan data dan aplikasi web yang ditetapkan.
+3. Daripada folder projek dengan Node.js 24, log masuk serta semak pangkalan data dan aplikasi web yang ditetapkan. Bina aset Hosting menggunakan Node.js 24. Firebase membina dan menjalankan Functions menggunakan runtime yang ditetapkan dalam `firebase.json`.
 
 ```powershell
 npx -y firebase-tools@15.36.0 login
@@ -58,10 +65,10 @@ Versi ini menulis dokumen tuntutan dan keputusan per peserta serta masih membaca
 
 ## Ukuran prestasi di emulator
 
-Semua data ukuran prestasi ialah sintetik. Jalankan benchmark callable pada SyahVPS:
+Semua data ukuran prestasi ialah sintetik. Pada SyahVPS, aktifkan Node.js 22 pada `PATH` dan tetapkan `CABUT_WEB_NODE` kepada laluan mutlak binari Node.js 24 sebelum menjalankan benchmark callable:
 
 ```bash
-npx -y firebase-tools@15.36.0 emulators:exec --only auth,firestore,functions --project demo-cabutan-nama "node scripts/performance-benchmark.mjs"
+npx -y firebase-tools@15.36.0 emulators:exec --only auth,firestore,functions --project demo-cabutan-nama 'node scripts/run-emulator-checks.cjs performance'
 ```
 
 Skrip membandingkan aliran list kemudian get dengan satu panggilan coordinator-entry untuk pilihan tersimpan, masa get peserta terhad, saiz respons JSON dan bilangan callable bagi 2, 3, 10, 100 dan 250 nama. coordinator-entry memeriksa katalog dan program secara selari selepas satu transaksi kuota yang menggunakan dua unit had sedia ada; backend mengesahkan pemilik sebelum memulangkan data.
