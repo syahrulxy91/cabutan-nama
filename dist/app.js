@@ -572,7 +572,7 @@ function render(){
   adminLink.hidden=!coordinator;
   if(seatingLink){
     seatingLink.hidden=!account||!mode||showDraw;
-    seatingLink.href=coordinator&&isAdmin?'#/urus/kerusi':participantHash(participantId||route().id,'kerusi');
+    seatingLink.href=coordinator&&isAdmin?'#/urus/kerusi':participantHash(route().id||participantId,'kerusi',seatPage?route().token:undefined);
     if(seatPage) seatingLink.setAttribute('aria-current','page'); else seatingLink.removeAttribute('aria-current');
   }
   const participantTarget=participantHash(isAdmin&&coordinator?adminId||participantId:participantId);
@@ -585,7 +585,7 @@ function render(){
     app.innerHTML=loginPanel(authProblem);
     return;
   }
-  if(!authenticated||loading&&!p){
+  if(!authenticated||loading&&!p&&!(seatPage&&seating)){
     app.innerHTML=!account||!mode?loginPanel('Sedang memuatkan…'):statusPanel('Cabut Nama','Sedang memuatkan…');
     return;
   }
@@ -615,7 +615,7 @@ function render(){
     if(seating?.result?.status==='pending'&&!loading){
       const result=seating.result;
       const remaining=(result.seat?result.confirmBy:result.revealAt)-Date.now()-seating.clockOffset;
-      revealTimer=setTimeout(refresh,Math.max(250,remaining+50));
+      revealTimer=setTimeout(()=>refreshSeating({keep:true}),Math.max(250,remaining+50));
     }
     if(seating?.expiresAt) retentionTimer=setTimeout(refresh,Math.max(0,Math.min(seating.expiresAt-Date.now()-seating.clockOffset,2147483647)));
     return;
@@ -956,8 +956,8 @@ async function submit(ev){
 }
 dialog.addEventListener('submit',submit);
 app.addEventListener('submit',ev=>{
-  const seatForm=ev.target.closest('[data-seat-form]');
-  if(seatForm){ev.preventDefault();return submitSeating(seatForm);}
+  const seatForm=route().seating?ev.target.closest('[data-seat-form]'):null;
+  if(seatForm?.dataset?.seatForm){ev.preventDefault();return submitSeating(seatForm);}
   const form=ev.target.closest('[data-form="join-program"]');
   if(!form) return;
   ev.preventDefault();
@@ -970,7 +970,7 @@ app.addEventListener('submit',ev=>{
     form.querySelector('.form-error').textContent='Gunakan pautan peserta yang dikongsi oleh urusetia.';
     return;
   }
-  history.replaceState(null,'',destination.seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
+  history.replaceState(null,'',destination.seating||route().seating?participantHash(destination.id,'kerusi',destination.token):programLink({id:destination.id}));
   rememberParticipantRoute();
   program=undefined;
   nameChoice=editedName=undefined;
@@ -991,11 +991,12 @@ window.addEventListener('hashchange',()=>{
 
 
 
-async function refreshSeating({reloadCatalog=false}={}){
+function adoptSeating(value){seating={...value,clockOffset:value.now-Date.now()};}
+async function refreshSeating({reloadCatalog=false,keep=false}={}){
   const version=++requestVersion;
   const r=route();
   program=undefined;
-  seating=undefined;
+  if(!keep)seating=undefined;
   loadProblem='';
   loading=Boolean(account&&mode&&(r.isAdmin?mode==='coordinator':r.id));
   render();
@@ -1012,7 +1013,7 @@ async function refreshSeating({reloadCatalog=false}={}){
     if(id){
       const value=await firebase.call('seat-get',{id,ownerView:Boolean(r.isAdmin),token:r.token});
       if(version!==requestVersion)return;
-      seating={...value,clockOffset:value.now-Date.now()};
+      adoptSeating(value);
     }
   }catch(error){if(version===requestVersion)loadProblem=error.message||'Tempat duduk tidak dapat dimuatkan.';}
   finally{if(version===requestVersion){loading=false;render();focusView();}}
@@ -1065,8 +1066,8 @@ async function seatingAction(action,btn){
   const current=seating,version=requestVersion;
   btn.disabled=true;
   try{
-    await firebase.call(action,{id:current.id,token:route().token});
-    if(version===requestVersion)await refresh();
+    const value=await firebase.call(action,{id:current.id,token:route().token});
+    if(version===requestVersion){if(action==='seat-confirm'){adoptSeating(value);render();}else await refresh();}
   }catch(error){if(version===requestVersion)toast(error.message);}
   finally{if(btn.isConnected)btn.disabled=false;}
 }
@@ -1092,9 +1093,9 @@ async function submitSeating(form){
       if(data.get('row')===''||data.get('confirmed')!=='on')throw Error('Pilih nama dan sahkan dahulu.');
       payload={row:Number(data.get('row')),expectedName:s.name,confirmed:true,token:route().token};
     }
-    await firebase.call(action,{id:s.id,...payload});
-    if(version===requestVersion)await refresh();
-  }catch(error){if(version===requestVersion)form.querySelector('.form-error').textContent=error.message;}
+    const value=await firebase.call(action,{id:s.id,...payload});
+    if(version===requestVersion){if(action==='seat-configure')await refresh();else{adoptSeating(value);render();}}
+  }catch(error){if(version===requestVersion){if(temporaryFailure(error))await refresh();else form.querySelector('.form-error').textContent=error.message;}}
   finally{if(btn.isConnected)btn.disabled=false;}
 }
 

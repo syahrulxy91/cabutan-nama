@@ -14,7 +14,7 @@ const titles = { [first]: 'Cabutan Pertama', [second]: 'Cabutan Kedua' };
 const accountA = { uid: 'A', email: 'a@example.test' };
 const accountB = { uid: 'B', email: 'b@example.test' };
 
-function app(url, { account = null, storage = new Map(), getOwn = () => null, draw, claim, taken = () => [], expiresAt = null, timers = {}, ownedBy, beforeLogin, failGet, callGate } = {}) {
+function app(url, { account = null, storage = new Map(), getOwn = () => null, draw, claim, taken = () => [], expiresAt = null, timers = {}, ownedBy, beforeLogin, failGet, callGate, seatCall } = {}) {
   let address = new URL(url, origin);
   let observer;
   let rejectLogin;
@@ -96,6 +96,7 @@ function app(url, { account = null, storage = new Map(), getOwn = () => null, dr
         async call(action, data) {
           calls.push([action, data?.id, action === 'coordinator-entry' ? true : data?.ownerView]);
           await callGate?.(action, data);
+          if(action.startsWith('seat-')&&seatCall) return seatCall(action,data);
           if (action === 'list') return (ownedBy?.[account.uid] ?? (ownedBy ? [] : [first, second]))
             .map(id => ({ id, title: titles[id] }));
           if (action === 'coordinator-entry') {
@@ -526,4 +527,30 @@ test('a server-rejected expired program still permits coordinator entry', async 
   await page.switchMode('login-coordinator');
   assert.equal(page.address.hash, '#/urus');
   assert.match(page.content, /Cipta program/);
+});
+
+
+test('seating QR deep link preserves token through Google login and does not fetch gift records', async () => {
+  const token='a'.repeat(32);
+  const page=app('/#/peserta/'+first+'/kerusi/'+token,{seatCall(action,data){
+    assert.equal(action,'seat-get');
+    assert.equal(data.token,token);
+    return {id:first,title:'Majlis',now:Date.now(),mode:'PRE_ASSIGNED',row:0,name:'Aina',qrValid:true,result:null};
+  }});
+  await page.click('#app','login-participant'); await page.tick();
+  assert.match(page.address.hash,new RegExp('/kerusi/'+token+'$'));
+  assert.match(page.content,/SAHKAN KEHADIRAN/);
+  assert.doesNotMatch(page.content,/NO\. MEJA/);
+  assert.equal(page.calls.filter(([action])=>action==='get').length,0);
+});
+
+test('random seating coordinator view contains no QR generation controls', async () => {
+  const page=app('/#/urus/kerusi',{account:accountA,storage:new Map([['cabut-nama-entry',JSON.stringify({uid:'A',mode:'coordinator',adminId:first})]]),seatCall(action,data){
+    assert.equal(action,'seat-get');
+    assert.equal(data.ownerView,true);
+    return {id:first,title:'Majlis',now:Date.now(),mode:'RANDOM_DRAW',tables:1,chairs:2,rows:[{name:'Aina',seat:null,result:null}]};
+  }});
+  await page.tick();
+  assert.match(page.content,/Cabutan rawak/);
+  assert.doesNotMatch(page.content,/data-act="seat-qr"|QR kehadiran/);
 });

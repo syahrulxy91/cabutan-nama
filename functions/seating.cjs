@@ -72,11 +72,15 @@ function createSeatingHandler({ projects, quotas, checkQuota, reserveRead, requi
       const ownerAction = ['seat-configure','seat-qr','seat-revoke-qr'].includes(data.action);
       if (ownerView || ownerAction) requireOwner(program, user);
       const session = (await tx.get(sessionRef)).data();
-      const now = Date.now();
+      let now = Date.now();
       const base = { id: ref.id, title: program.title, now, expiresAt: expiryMillis(program) };
       if (!session) {
         if (!ownerView && !ownerAction) {
           if (!read) throw failure('failed-precondition', 'Modul tempat duduk belum dibuka.');
+          const current = (await tx.get(ref.collection('rounds').doc(program.round))).data();
+          if (current.emails && !current.emails.some(email => canonicalEmail(email) === canonicalEmail(user.email)))
+            throw failure('permission-denied', 'Gunakan e-mel Google yang didaftarkan oleh urusetia.');
+          requireActive(program);
           return { ...base, mode: null };
         }
         const round = (await tx.get(ref.collection('rounds').doc(program.round))).data();
@@ -111,6 +115,7 @@ function createSeatingHandler({ projects, quotas, checkQuota, reserveRead, requi
       const records = sessionRef.collection('records');
       if (read && ownerView) {
         const docs = await tx.get(records);
+        now = Date.now(); base.now = now; requireActive(program);
         const byRow = new Map(docs.docs.map(doc => [Number(doc.id), doc.data()]));
         return { ...base, mode: session.mode, tables: session.tables, chairs: session.chairs,
           qr: session.mode === 'PRE_ASSIGNED' && session.qr?.expiresAt > now ? session.qr : null,
@@ -124,6 +129,9 @@ function createSeatingHandler({ projects, quotas, checkQuota, reserveRead, requi
       if (row < 0) throw failure('permission-denied', 'Gunakan e-mel Google yang didaftarkan untuk tempat duduk.');
       const recordRef = records.doc(String(row));
       const record = (await tx.get(recordRef)).data();
+      now = Date.now();
+      base.now = now;
+      requireActive(program);
       if (record && record.uid !== user.uid) throw failure('permission-denied', 'Nama ini telah disahkan dengan akaun lain.');
       const view = saved => ({ ...base, mode: session.mode, row, name: session.names[row],
         qrValid: validQr(session, data.token, now), result: participantResult(session, row, saved, now) });
