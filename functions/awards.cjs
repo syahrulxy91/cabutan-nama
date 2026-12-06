@@ -53,7 +53,8 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
       const ownerView=data.ownerView===true || data.action==='award-report';
       const ownerAction=['award-create','award-open','award-close','award-delete-draft'].includes(data.action);
       if(ownerView||ownerAction)requireOwner(program,user);
-      const master=(await tx.get(rosterRef(ref))).data();
+      const needsRoster=read||data.action==='award-create'||data.action==='award-open';
+      const master=needsRoster?(await tx.get(rosterRef(ref))).data():undefined;
       const email=canonicalEmail(user.email);
       const current=master?.members.find(m=>m.email===email);
       const base={id:ref.id,title:program.title,now:Date.now(),expiresAt:expiryMillis(program)};
@@ -163,7 +164,7 @@ function createAwardsHandler({projects,quotas,checkQuota,reserveRead,requireActi
       tx.create(receiptRef,{voted:true});
       tx.set(tallyRef,{votes:votes+1});
       return {voted:true};
-    },read?{readOnly:true}:undefined);
+    },read?{readOnly:true}:data.action==='award-vote'?{maxAttempts:7}:undefined);
   };
 }
 module.exports={actions,rankResults,readyForResults,createAwardsHandler,collectTallies,tallyKey,TALLY_SHARDS};
