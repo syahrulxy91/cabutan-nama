@@ -14,7 +14,7 @@ const titles = { [first]: 'Cabutan Pertama', [second]: 'Cabutan Kedua' };
 const accountA = { uid: 'A', email: 'a@example.test' };
 const accountB = { uid: 'B', email: 'b@example.test' };
 
-function app(url, { account = null, storage = new Map(), getOwn = () => null, draw, claim, taken = () => [], expiresAt = null, timers = {}, ownedBy, beforeLogin, failGet, callGate, seatCall } = {}) {
+function app(url, { account = null, storage = new Map(), getOwn = () => null, draw, claim, taken = () => [], expiresAt = null, timers = {}, ownedBy, beforeLogin, failGet, callGate, seatCall, awardCall } = {}) {
   let address = new URL(url, origin);
   let observer;
   let rejectLogin;
@@ -97,6 +97,7 @@ function app(url, { account = null, storage = new Map(), getOwn = () => null, dr
           calls.push([action, data?.id, action === 'coordinator-entry' ? true : data?.ownerView]);
           await callGate?.(action, data);
           if(action.startsWith('seat-')&&seatCall) return seatCall(action,data);
+          if(action.startsWith('award-')&&awardCall) return awardCall(action,data);
           if (action === 'list') return (ownedBy?.[account.uid] ?? (ownedBy ? [] : [first, second]))
             .map(id => ({ id, title: titles[id] }));
           if (action === 'coordinator-entry') {
@@ -553,4 +554,33 @@ test('random seating coordinator view contains no QR generation controls', async
   await page.tick();
   assert.match(page.content,/Cabutan rawak/);
   assert.doesNotMatch(page.content,/data-act="seat-qr"|QR kehadiran/);
+});
+
+
+test('awards deep link survives login and completed panel is disabled', async () => {
+  const page=app('/#/peserta/'+first+'/anugerah',{awardCall(action,data){
+    assert.equal(action,'award-get');
+    assert.equal(data.ownerView,false);
+    return {id:first,title:'Majlis',now:Date.now(),categories:[{id:second,name:'Popular',description:'',status:'OPEN',voted:true,nominees:[]}]};
+  }});
+  await page.click('#app','login-participant');await page.tick();
+  assert.match(page.address.hash,/\/anugerah$/);
+  assert.match(page.content,/class="award-panel" type="button" disabled/);
+  assert.match(page.content,/TELAH MENGUNDI/);
+  assert.doesNotMatch(page.content,/MULA MENGUNDI|JUARA KATEGORI|award-report/);
+});
+test('coordinator dashboard hides incomplete results and enables only complete category PDF', async()=>{
+  const page=app('/#/urus/anugerah',{account:accountA,storage:new Map([['cabut-nama-entry',JSON.stringify({uid:'A',mode:'coordinator',adminId:first})]]),awardCall(action,data){
+    assert.equal(action,'award-get');assert.equal(data.ownerView,true);
+    return {id:first,title:'Majlis',now:Date.now(),hasRoster:true,members:[{id:first,name:'Aina',attending:true}],rosterRevision:'r',categories:[
+      {id:first,name:'Belum selesai',description:'',status:'OPEN',eligible:100,voted:99,complete:false,nominees:[]},
+      {id:second,name:'Selesai',description:'',status:'OPEN',eligible:100,voted:100,complete:true,nominees:[],results:[{id:first,name:'Aina',rank:1,votes:100}]}
+    ]};
+  }});
+  await page.tick();
+  assert.match(page.content,/99 \/ 100 telah mengundi/);
+  assert.match(page.content,/KEPUTUSAN DIKUNCI/);
+  assert.match(page.content,/JUARA KATEGORI/);
+  assert.match(page.content,/data-category="all" disabled/);
+  assert.match(page.content,/data-act="award-report" data-category="[^"]+">MUAT TURUN PDF KATEGORI/);
 });

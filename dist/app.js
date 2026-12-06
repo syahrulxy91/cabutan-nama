@@ -1181,7 +1181,10 @@ function renderAwards(s,owner){
 async function awardAction(action,btn){
   if(!awards||loading||!account)return;
   const s=awards,version=requestVersion,categoryId=btn.dataset.category,originalLabel=btn.textContent;
-  if(action==='award-select'){awardSelection=categoryId;render();return;}
+  if(action==='award-select'){
+    if(route().isAdmin||!s.categories.some(c=>c.id===categoryId&&c.status==='OPEN'&&!c.voted))return;
+    awardSelection=categoryId;render();return;
+  }
   if(action==='award-cancel'){awardSelection=undefined;render();return;}
   if(action==='award-all'||action==='award-none'){for(const el of btn.closest('form').querySelectorAll('[name=nominee]'))el.checked=action==='award-all';return;}
   if(action==='award-open'&&!window.confirm('Buka kategori ini? Semua ahli dalam senarai induk mesti mengundi sebelum keputusan dan PDF tersedia. Pastikan semua e-mel boleh diakses. Senarai pengundi dan calon akan dikunci.'))return;

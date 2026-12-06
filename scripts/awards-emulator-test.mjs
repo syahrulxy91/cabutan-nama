@@ -83,6 +83,9 @@ try{
   assert.equal(all.categories.length,2);
   assert.deepEqual(all.categories.find(c=>c.id===second).results.map(r=>r.rank),[1,1,1]);
   const updated=await owner.call('get',{id,ownerView:true});
+  await owner.call('seat-configure',{id,revision:updated.revision,mode:'RANDOM_DRAW',tables:1,chairs:2});
+  await assert.rejects(owner.call('replace-master',{id,revision:updated.revision,masterRevision:updated.masterRevision,names:[...names,'Ahli Baharu'],emails:[...emails,'award-3@example.test'],participation:[false,true,false,true]}),{code:'functions/failed-precondition'});
+  await assert.rejects(owner.call('replace-master',{id,revision:updated.revision,masterRevision:'stale',names:[...names,'Ahli Baharu'],emails:[...emails,'award-3@example.test'],participation:[false,true,true,false]}),{code:'functions/failed-precondition'});
   await owner.call('reset',{id,revision:updated.revision});
   assert.equal((await own()).categories.find(c=>c.id===first).voted,3);
   await assert.rejects(owner.call('award-delete-draft',{id,categoryId:first}),{code:'functions/failed-precondition'});
