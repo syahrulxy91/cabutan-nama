@@ -859,19 +859,6 @@ dialog.addEventListener('click',ev=>{
 });
 
 dialog.addEventListener('change',ev=>{
-  if(ev.target.name==='access'){
-    const form=ev.target.form;
-    const field=form.querySelector('[data-restricted-emails]');
-    const restricted=ev.target.value==='restricted';
-    field.hidden=!restricted;
-    for(const input of field.querySelectorAll('[name=rosterEmail]')) input.disabled=!restricted;
-    const warning=form.querySelector('[data-open-warning]');
-    warning.hidden=restricted;
-    const acknowledgement=warning.querySelector('input');
-    acknowledgement.disabled=restricted;
-    acknowledgement.checked=false;
-    return;
-  }
   if(ev.target.name!=='source') return;
   const form=ev.target.form;
   const paste=ev.target.value==='paste';
