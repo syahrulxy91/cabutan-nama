@@ -29,3 +29,12 @@ test('ranking is descending with explicit ties and zero votes included',()=>{
   assert.deepEqual(rows.map(r=>[r.id,r.rank,r.votes]),[['b',1,4],['c',1,4],['a',3,2],['d',4,0]]);
   assert.throws(()=>rankResults(nominees,new Map([['a',5]]),10),/integrity/);
 });
+
+test('attending identity comparison ignores order and aliases but detects membership changes',()=>{
+  const {sameAttendees}=require('./roster.cjs');
+  const a={names:['A','B'],emails:['ab@gmail.com','b@gmail.com']};
+  assert.equal(sameAttendees(a,{names:['B','A'],emails:['b@gmail.com','a.b+tag@gmail.com']}),true);
+  assert.equal(sameAttendees(a,{names:['A','C'],emails:['ab@gmail.com','c@gmail.com']},false),false);
+  assert.equal(sameAttendees(a,{names:['A revised','B'],emails:a.emails}),false);
+  assert.equal(sameAttendees(a,{names:['A revised','B'],emails:a.emails},false),true);
+});

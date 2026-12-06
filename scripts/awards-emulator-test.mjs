@@ -74,7 +74,8 @@ try{
   await assert.rejects(vote(a,second,memberByName.get('Aina')),{code:'functions/failed-precondition'});
   await owner.call('award-open',{id,categoryId:second});
   // Roster updates change gift participants but not an open award electorate.
-  await owner.call('replace-master',{id,revision:gift.revision,names:[...names,'Ahli Baharu'],emails:[...emails,'award-3@example.test'],participation:[false,true,true,false]});
+  await owner.call('replace-master',{id,revision:gift.revision,masterRevision:gift.masterRevision,names:[...names,'Ahli Baharu'],emails:[...emails,'award-3@example.test'],participation:[false,true,true,false]});
+  assert.equal((await owner.call('get',{id,ownerView:true})).revision,gift.revision,'absent-only addition must not reset gift round');
   assert.equal((await own()).categories.find(c=>c.id===second).eligible,3);
   await assert.rejects(vote(outsider,second,memberByName.get('Aina')),{code:'functions/permission-denied'});
   await Promise.all([vote(a,second,memberByName.get('Aina')),vote(b,second,memberByName.get('Badrul')),vote(owner,second,memberByName.get('Penyelaras'))]);

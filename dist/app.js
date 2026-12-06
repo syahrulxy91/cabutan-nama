@@ -433,7 +433,7 @@ function importPreview(p,title,names,previousEmails=new Map(p?.masterRoster?.map
 }
 function accessPreview(p,title,names,previousEmails=new Map(p?.masterRoster?.map(m=>[m.name,m.email])??[]),previousParticipation=new Map(p?.masterRoster?.map(m=>[m.name,m.attending])??[])){
   openDialog('Senarai Induk Ahli Organisasi','<form data-form="save-list">'+(p?programField(p):'<input type="hidden" name="title" value="'+esc(title)+'">')+
-    (p?'<p class="list-warning">Simpan senarai akan membuka pusingan cabutan hadiah baharu. Sesi tempat duduk dan kategori undian yang telah dibuka mengekalkan snapshot asal.</p>':'')+
+    (p?'<p class="list-warning">Perubahan ahli tidak hadir tidak mereset cabutan hadiah. Jika senarai peserta hadiah berubah, cabutan mungkin perlu direset. Sesi Kerusi & Meja aktif mengunci keahlian peserta hadir; kategori terbuka mengekalkan snapshot asal.</p>':'')+
     '<p>Daftar semua ahli organisasi dengan e-mel Google unik. Tandakan Hadir program bagi ahli yang menyertai cabutan hadiah dan tempat duduk. Semua ahli layak mengundi anugerah.</p>'+
     '<div class="actions">'+button('Tanda semua hadir','roster-all',{cls:'secondary'})+button('Tanda semua tidak hadir','roster-none',{cls:'secondary'})+'</div>'+
     '<details><summary>Tampal e-mel secara pukal</summary><label class="field">Satu e-mel setiap baris<textarea data-email-list rows="4"></textarea></label>'+button('Isikan pada baris nama','fill-roster-emails',{cls:'secondary'})+'</details><ol class="access-roster">'+
@@ -942,7 +942,16 @@ async function submit(ev){
       const emails=rosterEmails(form,data,names);
       const present=new Set(data.getAll('rosterPresent').map(Number));
       const participation=names.map((_,i)=>present.has(i));
-      if(target) await request('replace-master',p,{names,emails,participation});
+      if(target){
+        const payload={names,emails,participation,masterRevision:p.masterRevision};
+        try{await request('replace-master',p,payload);}
+        catch(error){
+          if(error.code!=='functions/failed-precondition'||!error.message.includes('Sahkan reset secara jelas'))throw error;
+          if(!window.confirm('Perubahan peserta hadiah akan mengarkibkan pusingan semasa dan membolehkan cabutan semula. Teruskan reset?'))return;
+          if(version!==requestVersion)return;
+          await request('replace-master',p,{...payload,confirmGiftReset:true});
+        }
+      }
       else{
         const details=JSON.stringify([data.get('title'),names,emails,participation]);
         if(form.dataset.submission!==details){

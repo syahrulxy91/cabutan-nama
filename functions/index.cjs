@@ -9,7 +9,7 @@ const { clean, norm, drawStatus, newRound, makeMatches, canonicalEmail, isNameCo
 const { expiryMillis, isExpired, purgeExpiredPrograms, queueName, retentionDeadline } = require('./retention.cjs');
 
 const { actions: seatingActions, createSeatingHandler } = require('./seating.cjs');
-const { rosterRef, buildRoster, attendingRoster } = require('./roster.cjs');
+const { rosterRef, buildRoster, attendingRoster, sameAttendees } = require('./roster.cjs');
 const { actions: awardActions, createAwardsHandler } = require('./awards.cjs');
 
 initializeApp();
@@ -153,7 +153,7 @@ async function loadProgram(data, user) {
     const result = snapshot(ref.id, program, round, row, own, Date.now(), ownerView);
     if (ownerView) {
       const master = (await tx.get(rosterRef(ref))).data();
-      if (master) result.masterRoster = master.members;
+      if (master) { result.masterRoster = master.members; result.masterRevision = master.revision; }
     }
     const { now } = result;
     if (ownerView || Object.keys(legacy).length) {
@@ -338,14 +338,30 @@ async function applyUpdate(tx, ref, program, data, user) {
     if (data.action === 'replace-master') {
       const allNames = validatedNames(data.names);
       const allEmails = validatedEmails(data.emails, allNames, true);
+      if (existingRoster && data.masterRevision !== existingRoster.revision)
+        throw failure('failed-precondition', 'Senarai induk berubah. Muat semula sebelum menyimpan.');
       const master = validatedRoster(allNames, allEmails, data.participation, existingRoster);
       const gift = attendingRoster(master);
-      const next = randomUUID(), now = Date.now();
+      const session = (await tx.get(ref.collection('seatingSessions').doc('current'))).data();
+      if (session && !sameAttendees(session,gift,false))
+        throw failure('failed-precondition','Sesi Kerusi & Meja sudah aktif. Keahlian peserta hadir dikunci; perubahan ahli tidak hadir masih dibenarkan.');
+      const previousGift = existingRoster ? attendingRoster(existingRoster) : round;
+      const giftChanged = !sameAttendees(previousGift,gift);
+      if (giftChanged && data.confirmGiftReset !== true) {
+        const records = await tx.get(members.limit(1));
+        const claims = await tx.get(roundRef.collection('claims').limit(1));
+        if (!records.empty || !claims.empty || Object.keys(round.participants ?? {}).length || Object.keys(round.claims ?? {}).length)
+          throw failure('failed-precondition','Cabutan hadiah sudah bermula. Sahkan reset secara jelas sebelum mengubah peserta hadiah.');
+      }
+      requireActive(program);
+      if (existingRoster && JSON.stringify(existingRoster.members) === JSON.stringify(master.members)) return { giftReset:false };
       tx.set(rosterRef(ref), master);
+      if (!giftChanged) return { giftReset:false };
+      const next = randomUUID(), now = Date.now();
       tx.update(roundRef, { endedAt: now });
       tx.create(ref.collection('rounds').doc(next), newRound(gift.names, now, gift.emails));
       tx.update(ref, { round: next });
-      return {};
+      return { giftReset:true };
     }
     if (existingRoster && data.action !== 'reset') throw failure('failed-precondition', 'Gunakan Senarai Induk untuk mengubah ahli program.');
     const names = data.action === 'reset' ? round.names : data.action === 'reset-list' ? [] : validatedNames(data.names);
