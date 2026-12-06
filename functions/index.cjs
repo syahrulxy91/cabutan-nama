@@ -8,6 +8,8 @@ const logger = require('firebase-functions/logger');
 const { clean, norm, drawStatus, newRound, makeMatches, canonicalEmail, isNameCorrection } = require('./draw.cjs');
 const { expiryMillis, isExpired, purgeExpiredPrograms, queueName, retentionDeadline } = require('./retention.cjs');
 
+const { actions: seatingActions, createSeatingHandler } = require('./seating.cjs');
+
 initializeApp();
 const projects = getFirestore().collection('cabutNamaPrograms');
 const quotas = projects.firestore.collection('cabutNamaQuotas');
@@ -386,9 +388,12 @@ async function applyUpdate(tx, ref, program, data, user) {
   return snapshot(ref.id, program, round, row, participant, Date.now());
 }
 
+const handleSeating = createSeatingHandler({ projects, quotas, checkQuota, reserveRead, requireActive, requireOwner, failure, programIdPattern, expiryMillis });
+
 async function handleRequest(request) {
   const user = caller(request.auth);
   const data = request.data ?? {};
+  if (seatingActions.has(data.action)) return handleSeating(data, user);
   if (data.action === 'list') {
     await reserveRead(user);
     return listOwnedPrograms(user);
@@ -409,7 +414,7 @@ async function handleRequest(request) {
 
 const measuredActions = new Set([
   'list', 'get', 'coordinator-entry', 'create', 'create-restricted', 'claim', 'edit', 'draw',
-  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted'
+  'confirm', 'rename', 'acceptance', 'reset', 'reset-list', 'replace', 'replace-restricted', ...seatingActions
 ]);
 exports.cabutNama = onCall({ region: 'asia-southeast1', maxInstances: 10, enforceAppCheck }, async request => {
   const started = performance.now();
