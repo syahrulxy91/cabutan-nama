@@ -9,6 +9,10 @@ const configPath=process.env.CABUT_STAGING_CONFIG_FILE;
 const approved=process.env.CABUT_STAGING_PROJECT_ID;
 if(!configPath) throw Error('Set CABUT_STAGING_CONFIG_FILE to the approved Firebase web config JSON.');
 const target=validateStagingConfig(JSON.parse(await readFile(configPath,'utf8')),approved);
+const productionSource=await readFile('web/firebase.js','utf8');
+const productionKey=/apiKey:\s*['"](AIza[A-Za-z0-9_-]{35})['"]/.exec(productionSource)?.[1];
+if(!productionKey||target.config.apiKey===productionKey)
+  throw Error('Cannot establish isolation from the production Firebase API key.');
 const siteKey=process.env.CABUT_STAGING_APP_CHECK_SITE_KEY??'';
 if(siteKey && !/^[A-Za-z0-9_-]{20,200}$/.test(siteKey))throw Error('Invalid staging App Check site key format.');
 for(const path of [out,generated]){
