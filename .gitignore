@@ -5,3 +5,7 @@ firestore-debug.log
 functions/.env*
 dist/firebase.js
 dist/pdfjs-build/
+
+# Generated isolated staging build
+/dist-staging/
+/firebase.staging.generated.json
